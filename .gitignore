@@ -1,0 +1,12 @@
+extension/vendor/
+extension/dict/
+extension/models/
+extension/LICENSE*
+extension/LICENCES-RUST.txt
+extension/THIRD_PARTY_NOTICES.txt
+engine/wasm/asr_wasm.js
+engine/wasm/asr_wasm.wasm
+engine/pack/*.so
+target/
+dist/
+__pycache__/

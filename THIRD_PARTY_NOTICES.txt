@@ -1,0 +1,237 @@
+THIRD-PARTY NOTICES OF RUBIYOMI LIVE SUBS
+
+Rubiyomi Live Subs itself is under the MIT licence (LICENSE). It contains, or
+downloads when first used, the works below. The Apache License 2.0 is in
+licences/Apache-2.0.txt (in the packaged extension: LICENSE-APACHE-2.0.txt).
+Names and trademarks belong to their owners. None of them endorses this project.
+
+==============================================================================
+Rubiyomi (word finder, word card and flashcard services)
+==============================================================================
+
+https://github.com/Calonca/rubiyomi, version 0.8.0
+MIT License, Copyright (c) 2026 Alessandro La Conca; the text is in LICENSE.
+The support for jiten.moe was contributed to Rubiyomi by Kevin Hermann.
+
+Changes: the network calls were rewritten in JavaScript, the rest compiles to
+WebAssembly.
+
+==============================================================================
+Cohere Transcribe 2 Nano (speech recognition model)
+==============================================================================
+
+https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
+revision d99838e261282b5198596c33d7a106ca66230ff0, by Cohere and Cohere Labs
+Apache License, Version 2.0
+
+Changes: the weights were quantized to a mix of 4 and 8 bits and cut into files
+of at most 60 MiB; the tokenizer and the mel filters were repacked. The model's
+word-timing head (aux_ctc.heads.8) was quantized to 8 bits and is a file of its
+own, inside the packaged extension. The other alignment parts were left out.
+The scripts are in engine/pack/.
+
+==============================================================================
+pyannote segmentation-3.0 (finds changes of speaker)
+==============================================================================
+
+https://huggingface.co/pyannote/segmentation-3.0, through the ONNX conversion
+https://huggingface.co/onnx-community/pyannote-segmentation-3.0
+Changes: quantized to 8 bits and repacked (engine/pack/pack_pyannote_seg3.py).
+
+MIT License
+
+Copyright (c) 2023 CNRS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+Silero VAD, release 6.3 (finds speech)
+==============================================================================
+
+https://github.com/snakers4/silero-vad
+Changes: the 16 kHz weights were repacked (engine/pack/pack_silero_vad.py).
+
+MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+JMdict (Japanese-English dictionary)
+==============================================================================
+
+This package uses the JMdict dictionary file. It is the property of the
+Electronic Dictionary Research and Development Group (EDRDG), and is used in
+conformance with the Group's licence.
+
+The project: https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
+The Group:   https://www.edrdg.org/
+The licence: https://www.edrdg.org/edrdg/licence.html
+
+extension/dict/jmdict.sqlite.xz is an index made from it, through the English
+JSON release of jmdict-simplified (https://github.com/scriptin/jmdict-simplified)
+named in extension/dict/version.json. JMdict and this index are under the Creative
+Commons Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0,
+https://creativecommons.org/licenses/by-sa/4.0/). No copyright is claimed over
+them here, and the MIT licence does not apply to them. tool/build.sh takes the
+newest weekly release, so every version of the extension updates the dictionary.
+
+==============================================================================
+mecab-ipadic (Japanese word segmentation), compiled by lindera
+==============================================================================
+
+===========================================================================
+Lindera Morphological Analyzer
+===========================================================================
+
+This software includes a binary and/or source version of data from
+
+  mecab-ipadic-2.7.0-20070801
+
+which can be obtained from
+
+  http://jaist.dl.sourceforge.net/project/mecab/mecab-ipadic/2.7.0-20070801/mecab-ipadic-2.7.0-20070801.tar.gz
+
+===========================================================================
+mecab-ipadic-2.7.0-20070801 Notice
+===========================================================================
+
+Nara Institute of Science and Technology (NAIST),
+the copyright holders, disclaims all warranties with regard to this
+software, including all implied warranties of merchantability and
+fitness, in no event shall NAIST be liable for
+any special, indirect or consequential damages or any damages
+whatsoever resulting from loss of use, data or profits, whether in an
+action of contract, negligence or other tortuous action, arising out
+of or in connection with the use or performance of this software.
+
+A large portion of the dictionary entries
+originate from ICOT Free Software.  The following conditions for ICOT
+Free Software applies to the current dictionary as well.
+
+Each User may also freely distribute the Program, whether in its
+original form or modified, to any third party or parties, PROVIDED
+that the provisions of Section 3 ("NO WARRANTY") will ALWAYS appear
+on, or be attached to, the Program, which is distributed substantially
+in the same form as set out herein and that such intended
+distribution, if actually made, will neither violate or otherwise
+contravene any of the laws and regulations of the countries having
+jurisdiction over the User or the intended distribution itself.
+
+NO WARRANTY
+
+The program was produced on an experimental basis in the course of the
+research and development conducted during the project and is provided
+to users as so produced on an experimental basis.  Accordingly, the
+program is provided without any warranty whatsoever, whether express,
+implied, statutory or otherwise.  The term "warranty" used herein
+includes, but is not limited to, any warranty of the quality,
+performance, merchantability and fitness for a particular purpose of
+the program and the nonexistence of any infringement or violation of
+any right of any third party.
+
+Each user of the program will agree and understand, and be deemed to
+have agreed and understood, that there is no warranty whatsoever for
+the program and, accordingly, the entire risk arising from or
+otherwise connected with the program is assumed by the user.
+
+Therefore, neither ICOT, the copyright holder, or any other
+organization that participated in or was otherwise related to the
+development of the program and their respective officials, directors,
+officers and other employees shall be held liable for any and all
+damages, including, without limitation, general, special, incidental
+and consequential damages, arising out of or otherwise in connection
+with the use or inability to use the program or any product, material
+or result produced or otherwise obtained by using the program,
+regardless of whether they have been advised of, or otherwise had
+knowledge of, the possibility of such damages at any time during the
+project or thereafter.  Each user will be deemed to have agreed to the
+foregoing by his or her commencement of use of the program.  The term
+"use" as used herein includes, but is not limited to, the use,
+modification, copying and distribution of the program and the
+production of secondary products from the program.
+
+In the case where the program, whether in its original form or
+modified, was distributed or delivered to or received by a user from
+any person, organization or entity other than ICOT, unless it makes or
+grants independently of ICOT any specific warranty to the user in
+writing, such person, organization or entity, will also be exempted
+from and not be held liable to the user for any such damages as noted
+above as far as the program is concerned.
+
+==============================================================================
+lindera (word segmentation)
+==============================================================================
+
+https://github.com/lindera/lindera
+
+MIT License
+
+Copyright (c) 2019 by the project authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+Compiled into the WebAssembly files
+==============================================================================
+
+vendor/wasm/ (speech engine):
+- Emscripten, MIT License, Copyright (c) 2010-2014 Emscripten authors, see its AUTHORS file
+- musl, MIT License, Copyright (c) 2005-2020 Rich Felker, et al.
+- LLVM compiler-rt, Apache License 2.0 with LLVM Exceptions
+The text of the MIT License is the one above.
+
+vendor/words/ (word finder):
+- SQLite, public domain
+- the Rust standard library, MIT or Apache License 2.0
+- Rust libraries under the MIT, Apache 2.0, BSD, Zlib and Unicode licences. Their notices are
+  in LICENCES-RUST.txt of the packaged extension, collected by tool/build.sh.
