@@ -1,0 +1,23 @@
+[package]
+name = "rubiyomi-words"
+description = "Rubiyomi's words: finding the words of Japanese text (IPADIC + JMdict), jpdb.io's parse, card states."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+lindera = { version = "6.2", default-features = false }
+lindera-dictionary = { version = "6.2", default-features = false }
+# Bundled SQLite on desktop and Android; on wasm32-unknown-unknown rusqlite brings its own
+# (sqlite-wasm-rs), and the index is read from memory (`serialize`).
+rusqlite = { version = "0.41", features = ["bundled", "serialize"] }
+
+[lints]
+workspace = true

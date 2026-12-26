@@ -1,0 +1,16 @@
+[package]
+name = "build-dict"
+description = "Builds the extension's dictionary: JMdict's index, and IPADIC compiled by lindera."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+rubiyomi-words = { path = "../rubiyomi-words" }
+# Only for its build script, which downloads and compiles mecab-ipadic (tool/build.sh).
+lindera-ipadic = "6.2"
+
+[lints]
+workspace = true
