@@ -1,10 +1,10 @@
 # Rubiyomi Live Subs
 
 A Chrome extension that writes live subtitles for the sound of any tab. The speech recognition
-runs on your own graphics card; no sound is sent to a server. Captions stay on your computer too,
-unless you connect jpdb.io or jiten.moe for Japanese words.
+runs on your own graphics card; no sound is sent to a server. The subtitles stay on your computer
+too, unless you choose jpdb.io or jiten.moe for Japanese words and agree to it.
 
-- **Japanese captions are for learning.** Click a word for its reading and meanings. Words are
+- **Japanese subtitles are for learning.** Click a word for its reading and meanings. Words are
   coloured by your cards in Anki, jpdb.io or jiten.moe, or by their stage on WaniKani, and you can
   grade or add cards from the video.
 - **Fourteen languages**, or automatic detection: Arabic, Chinese, Dutch, English, French, German,
@@ -12,15 +12,123 @@ unless you connect jpdb.io or jiten.moe for Japanese words.
 - **Look-ahead.** Where a video player has already loaded the next seconds, the extension
   transcribes them early. Lines then appear in time with the speech, with fewer mistakes.
 
-## Folders
+## Install
 
-| Folder | What it holds |
+You need Chrome 116 or newer, a graphics card that Chrome can use through WebGPU (see "WebGPU" in
+`chrome://gpu`), and about 300 MB of disk space.
+
+1. Download `rubiyomi-live-subs-VERSION.zip` from the releases and unpack it.
+2. Open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose the
+   unpacked folder.
+3. Open a tab with a video, click the extension's icon and press **Start subtitles**.
+
+The first start downloads the speech model (293 MB) from
+[Hugging Face](https://huggingface.co/Calonca/cohere-transcribe-2.0-nano-gguf) and checks it.
+Chrome keeps it, and updates of the extension do not download it again. To install without a
+connection, put the GGUF file from the model's page in a folder and use **Load model from folder** in the settings.
+
+The model is a GGUF file, which [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)
+opens too. [How it is made](engine/pack/GGUF.md), step by step.
+
+On Linux, WebGPU is often turned off in Chrome. Open `chrome://flags/#enable-vulkan`, choose
+**Enabled** and restart Chrome. This is needed only once, and the popup has a button for it. It also
+shows a terminal command that does the same for one start of Chrome.
+
+## What leaves your computer
+
+The sound never does. The first start downloads the speech model from Hugging Face. Japanese
+subtitle lines, or words from them, are sent only if you choose jpdb.io or jiten.moe and agree in the
+popup. WaniKani gets your reviews, and Anki on your own computer the cards you add, if you choose them.
+Nothing is collected by us. [PRIVACY.md](PRIVACY.md) says exactly what goes where, what is
+stored and how to delete it.
+
+## Permissions
+
+| Permission | Why |
 |---|---|
-| `engine/` | the speech engine: C and WebGPU, and the scripts that make the model files |
-| `extension/` | the Chrome extension |
-| `crates/` | the Japanese word finder, in Rust |
-| `tool/` | build script, tests and measurements |
-| `model/` | the text of the model's page |
+| `tabCapture` | To hear the tab you press Start on. It keeps playing. |
+| `activeTab`, `scripting` | To draw the subtitles in that tab. |
+| `offscreen` | A hidden page of the extension holds the sound and the speech engine. |
+| `storage` | Your settings, and the words of your cards for their colours. |
+| `*.youtube.com` | YouTube loads sound early. A small script has to be there before the player, so look-ahead can start at once. Until you press Start it only keeps the last few MB of loaded sound in that page's memory, and sends nothing anywhere. |
+| `jpdb.io` | Dictionary and cards, only with your access key and after you agree. |
+| `api.jiten.moe`, `api.wanikani.com` | Optional: Chrome asks you when you save the key of one of them. Removing the key takes the permission back. |
+| `127.0.0.1`, `localhost` | AnkiConnect, and a speech model served on your own computer. |
+
+## How many mistakes
+
+All on Japanese sentences from [Google FLEURS](https://huggingface.co/datasets/google/fleurs)
+(CC BY 4.0), joined into recordings of about 3 minutes.
+
+**Look-ahead subtitles: 3.29% of characters wrong** (216 of 6,556), single recordings 1.1% to 8.0%.
+Measured on 25 December 2026, with pieces of 10 to 20 s, on 11 recordings (30 minutes, dev part) that
+no setting was chosen on.
+
+The rows below come from other recordings, so do not compare them with the figure above: 34 minutes
+from the test part, 142 different sentences in 12 recordings, a woman and a man in turn, measured with
+`tool/measure.py`.
+
+| | Characters wrong |
+|---|---|
+| Cohere's original model, whole recording | 8.9% (639) |
+| Our small model, whole recording | 9.9% (708) |
+| Live subtitles | 11.0% (793) |
+
+Single recordings range from 2% to 22%. About half of the mistakes in the first two rows are whole
+sentences that the model skips in a long recording. The original model does this too. In these
+recordings the women are about 40 dB quieter than the men, and the model often skips a quiet voice
+after a loud one.
+
+A mistake is a character to insert, delete or replace to get from the subtitles to the reference
+text, divided by the length of that text (7,179 characters for the table). Spaces, punctuation, letter
+case and full-width forms are ignored. A correct word in another spelling (三 for 3) counts as a
+mistake, everywhere alike.
+
+**These numbers say little about films and series.** FLEURS is clear, read speech without music.
+Expect more mistakes with music, noise, people talking at once, slang and names.
+
+## Limits
+
+- Look-ahead needs a site that loads sound early. Everything else, such as live streams, gets live
+  subtitles.
+- Look-ahead stays off for videos with copy protection, also if their sound is not encrypted. They
+  get live subtitles. It stays off until the page is loaded again.
+- Live subtitles run a little behind the speech and correct themselves while a sentence is spoken.
+- Word cards, colours and the dictionary are for Japanese only, with English meanings.
+- The model can invent text on singing or noise. **Skip music** hides most of it, and
+  sometimes a real short line too.
+- Only the tab you started is heard, one at a time. Tested mainly with Japanese, in Chrome on Linux
+  with an AMD graphics card.
+
+## Build
+
+Needs podman, Python 3 and curl; nothing is installed on your computer.
+
+```sh
+tool/build.sh          # all steps, then dist/rubiyomi-live-subs-VERSION.zip
+tool/build.sh files    # only copy changed shaders and scripts; its header lists the steps
+```
+
+Then load the `extension/` folder unpacked. [`engine/`](engine/README.md) explains the speech engine
+and how the model files are made.
+
+## Test
+
+```sh
+cargo test                                    # word finder
+python3 tool/test_menu.py                     # word card, Anki, popup
+python3 tool/test_services.py                 # jpdb.io, jiten.moe, WaniKani and the agreement, with stand-ins
+python3 tool/test_cache.py                    # subtitles when seeking
+python3 tool/test_ahead.py                    # look-ahead timing
+python3 tool/test_fullscreen.py               # full screen and the player's keys with subtitles on
+python3 tool/test_gguf.py                     # download of the model (needs its GGUF)
+node tool/test_ahead_queue.mjs                # look-ahead loses no sound (no browser)
+node tool/test_skipped.mjs                    # look-ahead skips and cuts no sentence (no browser)
+python3 tool/fleurs.py                        # downloads FLEURS into ~/.cache (450 MB)
+python3 tool/measure.py run && python3 tool/measure.py show
+```
+
+The Python tests start a headless Chrome of their own with a temporary profile and no sound.
 
 ## Licence
 
