@@ -41,6 +41,20 @@ async function shaderCode(name) {
     return r.text();
 }
 
+// shaders_columns.wgsl for one shape of product, with its loops written out (see its header).
+function columnsCode(code, { rows, parts = 1, q8 = false, fused = false }) {
+    const times = (n, text) => Array.from({ length: n }, (_, i) => text(i)).join('');
+    return `enable subgroups;
+enable subgroup_size_control;
+const ROWS = ${rows}u;
+const PARTS = ${parts}u;
+const Q8 = ${q8};
+const FUSED = ${fused};
+` + code
+        .replace(/^ *\/\/ eight times\n([^]*?)^ *\/\/ end\n/m, (_, body) => times(8, (q) => body.replace(/\b_q\b/g, `${q}u`)))
+        .replace(/^.*per row\n/gm, (line) => times(rows, (r) => line.replace(/\b([abx])_r\b/g, `$1_${r}`).replace(/\b_r\b/g, `${r}u`)));
+}
+
 export class WebGpuCohereEngine {
     constructor(device) {
         this.device = device;
@@ -136,7 +150,7 @@ export class WebGpuCohereEngine {
         eng.dummyBias = eng._createBuf(256, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
 
         eng.d_mel      = eng._createBuf(eng.maxMelFrames * 128 * 4, STORAGE_RW);
-        // +64 row padding on GEMM output buffers keeps direct 16x16 WMMA stores strictly in-bounds
+        // The products read whole blocks of rows; 64 rows more keep the last block inside the buffer
         eng.d_sub_a    = eng._createBuf(Math.max(eng.maxT1 * 64 * 256, (eng.maxEnc + 64) * DEC_DIM) * 4, STORAGE_RW);
         eng.d_sub_b    = eng._createBuf(Math.max(eng.maxT2 * 32 * 256, (eng.maxEnc + 64) * ENC_FF) * 4, STORAGE_RW);
         eng.d_enc_x    = eng._createBuf((eng.maxEnc + 64) * ENC_DIM * 4, STORAGE_RW);
@@ -224,7 +238,6 @@ export class WebGpuCohereEngine {
             sub_c0:             mkPipe('sub_c0',             bglCohere3In1O,  modCohere, 'c2a_sub_c0_s2_silu'),
             sub_dw:             mkPipe('sub_dw',             bglCohere3In1O,  modCohere, 'c2a_sub_dw3_s2'),
             sub_pw:             mkPipe('sub_pw',             bglCohere3In1O,  modCohere, 'c2a_sub_pw1x1_silu'),
-            sub_pw_wmma:        null,
             enc_qk_rope:        mkPipe('enc_qk_rope',        bglEncQkRope,    modCohere, 'c2a_enc_qk_norm_rope_hd96'),
             enc_attn:           mkPipe('enc_attn',           bglEncAttn,      modCohere, 'c2a_enc_attn_hd96'),
             enc_conv:           mkPipe('enc_conv',           bglCohere3In1O,  modCohere, 'c2a_conv_glu_dw9_silu'),
@@ -235,19 +248,10 @@ export class WebGpuCohereEngine {
             dec_cross_attn:     mkPipe('dec_cross_attn',     bglDecCrossAttn, modCohere, 'c2a_dec_cross_qnorm_attn'),
             copy_f32:           mkPipe('copy_f32',           bglCopyF32,      modCohere, 'c2a_copy_f32'),
             ctc_gather:         mkPipe('ctc_gather',         bglCtcGather,    modCohere, 'c2a_ctc_gather_logsoftmax'),
-            mm_q4f_wmma:        null,
-            mm_q4f_wmma_32:     null,
-            mm_q4f_wmma_32_bk64: null,
-            mm_q4f_swiglu_64:   null,
-            mm_q4f_swiglu_32:   null,
-            mm_q8f_wmma:        null,
-            mm_q8f_wmma_32:     null,
         };
 
         // 4b. Optional Tier 1: Standard W3C subgroups fast kernels (zero-barrier GEMV, RMSNorm, Argmax)
-        const hasF16 = device.features?.has('shader-f16') ?? false;
         const hasSubgroups = device.features?.has('subgroups') ?? false;
-        const hasWmma = device.features?.has('chromium-experimental-subgroup-matrix') ?? false;
 
         if (hasSubgroups) {
             try {
@@ -279,55 +283,32 @@ export class WebGpuCohereEngine {
             }
         }
 
-        // 4c. Optional Tier 2: Hardware WMMA 16x16x16 f16->f32 tensor cores (chromium-experimental-subgroup-matrix)
-        if (hasF16 && hasSubgroups && hasWmma) {
+        // 4c. Optional Tier 2: products of several rows on cards with 64 lanes in a subgroup (AMD)
+        const info = device.adapterInfo;
+        if (hasSubgroups && device.features.has('subgroup-size-control')
+            && info?.subgroupMinSize <= 64 && info?.subgroupMaxSize >= 64) {
             try {
-                const wmmaCode = await shaderCode('shaders_wmma.wgsl');
-                const splitMarker = '// --- SUBSAMPLER_WMMA ---';
-                const [wmmaMainCode, wmmaSubCode] = wmmaCode.split(splitMarker);
-
-                device.pushErrorScope('validation');
-                const modWmma = device.createShaderModule({ label: 'c2a_wmma', code: wmmaMainCode });
-                let ok = true;
-                if (typeof modWmma.getCompilationInfo === 'function') {
-                    const info = await modWmma.getCompilationInfo();
-                    if (info.messages.some(m => m.type === 'error')) ok = false;
-                }
-                let tier2 = null;
-                if (ok) {
-                    tier2 = {
-                        mm_q4f_wmma:         mkPipe('mm_q4f_wmma_64x64',    bglMatmul, modWmma, 'matmul_q4f_wmma_64x64'),
-                        mm_q4f_wmma_32:      mkPipe('mm_q4f_wmma_32x32',    bglMatmul, modWmma, 'matmul_q4f_wmma_32x32'),
-                        mm_q4f_wmma_32_bk64: mkPipe('mm_q4f_wmma_32_bk64',  bglMatmul, modWmma, 'matmul_q4f_wmma_32x32_bk64'),
-                        mm_q4f_swiglu_64:    mkPipe('mm_q4f_swiglu_64x32',  bglMatmul, modWmma, 'matmul_q4f_wmma_swiglu_64x32'),
-                        mm_q4f_swiglu_32:    mkPipe('mm_q4f_swiglu_32x32',  bglMatmul, modWmma, 'matmul_q4f_wmma_swiglu_32x32'),
-                        mm_q8f_wmma:         mkPipe('mm_q8f_wmma_64x64',    bglMatmul, modWmma, 'matmul_q8f_wmma_64x64'),
-                        mm_q8f_wmma_32:      mkPipe('mm_q8f_wmma_32x32',    bglMatmul, modWmma, 'matmul_q8f_wmma_32x32'),
-                    };
-                }
-                const valErr = await device.popErrorScope();
-                if (!valErr && tier2) {
-                    Object.assign(eng.pipes, tier2);
-                    eng.tier = 'wmma-f16';
-
-                    device.pushErrorScope('validation');
-                    const modWmmaSub = device.createShaderModule({ label: 'c2a_wmma_sub', code: wmmaSubCode });
-                    let subOk = true;
-                    if (typeof modWmmaSub.getCompilationInfo === 'function') {
-                        const info = await modWmmaSub.getCompilationInfo();
-                        if (info.messages.some(m => m.type === 'error')) subOk = false;
-                    }
-                    let subPipe = null;
-                    if (subOk) {
-                        subPipe = mkPipe('sub_pw_wmma', bglCohere3In1O, modWmmaSub, 'c2a_sub_pw1x1_silu_wmma');
-                    }
-                    const subErr = await device.popErrorScope();
-                    if (!subErr && subPipe) {
-                        eng.pipes.sub_pw_wmma = subPipe;
-                    }
-                }
+                const code = await shaderCode('shaders_columns.wgsl');
+                const layout = device.createPipelineLayout({ bindGroupLayouts: [bglMatmul] });
+                const shapes = {
+                    fused8: { rows: 8, fused: true },
+                    fused14: { rows: 14, fused: true },
+                    q4f4: { rows: 4 },
+                    q4f8: { rows: 8 },
+                    q4f8x3: { rows: 8, parts: 3 },
+                    q8f8: { rows: 8, q8: true },
+                    q8f8x4: { rows: 8, parts: 4, q8: true },
+                    scores: { rows: 8, q8: true },
+                };
+                // Compiled side by side; a card or driver that refuses one keeps the portable products.
+                eng.pipes.columns = Object.fromEntries(await Promise.all(Object.entries(shapes).map(async ([name, shape]) => {
+                    const module = device.createShaderModule({ label: `mm_columns_${name}`, code: columnsCode(code, shape) });
+                    const entryPoint = name === 'scores' ? 'matmul_scores' : 'matmul_columns';
+                    return [name, await device.createComputePipelineAsync({ label: `mm_columns_${name}`, layout, compute: { module, entryPoint } })];
+                })));
+                eng.tier = 'subgroups-64';
             } catch (_) {
-                // Keep Tier 1 f16-subgroups or Tier 0 Core WGSL 1.0 fallback
+                // Keep the portable products
             }
         }
 
@@ -527,24 +508,8 @@ export class WebGpuCohereEngine {
             pass.setPipeline(isQ4 ? this.pipes.mm_q4f_gemv : this.pipes.mm_q8f_gemv);
             pass.setBindGroup(0, mm.bg, [dynOff]);
             pass.dispatchWorkgroups((N + 7) >> 3, 1, 1);
-        } else if (this.pipes.mm_q4f_wmma && (N & 63) === 0 && (K & 255) === 0) {
-            if (isQ4 && N <= 1024 && K >= 1024 && M <= 80) {
-                pass.setPipeline(this.pipes.mm_q4f_wmma_32_bk64);
-                pass.setBindGroup(0, mm.bg, [dynOff]);
-                pass.dispatchWorkgroups((N + 31) >> 5, (M + 31) >> 5, 1);
-            } else if (isQ4 && (N <= 1024 || M <= 80)) {
-                pass.setPipeline(this.pipes.mm_q4f_wmma_32);
-                pass.setBindGroup(0, mm.bg, [dynOff]);
-                pass.dispatchWorkgroups((N + 31) >> 5, (M + 31) >> 5, 1);
-            } else if (!isQ4 && (N <= 1024 || M <= 80)) {
-                pass.setPipeline(this.pipes.mm_q8f_wmma_32);
-                pass.setBindGroup(0, mm.bg, [dynOff]);
-                pass.dispatchWorkgroups((N + 31) >> 5, (M + 31) >> 5, 1);
-            } else {
-                pass.setPipeline(isQ4 ? this.pipes.mm_q4f_wmma : this.pipes.mm_q8f_wmma);
-                pass.setBindGroup(0, mm.bg, [dynOff]);
-                pass.dispatchWorkgroups((N + 63) >> 6, (M + 63) >> 6, 1);
-            }
+        } else if (this.pipes.columns && (N & 63) === 0 && (K & 255) === 0) {
+            this._dispatchColumns(pass, mm, N, K, M, dynOff);
         } else if (M > 128 && N > 1024) {
             pass.setPipeline(isQ4 ? this.pipes.mm_q4f_gemm : this.pipes.mm_q8f_gemm);
             pass.setBindGroup(0, mm.bg, [dynOff]);
@@ -556,24 +521,35 @@ export class WebGpuCohereEngine {
         }
     }
 
+    // The limits below are where the variants cross on a Radeon 890M.
+    _dispatchColumns(pass, mm, N, K, M, dynOff) {
+        const c = this.pipes.columns;
+        const q8 = mm.dtype !== 'q4f';
+        if (q8 && N === VOCAB_SIZE && M <= 16) {
+            pass.setPipeline(c.scores);
+            pass.setBindGroup(0, mm.bg, [dynOff]);
+            pass.dispatchWorkgroups(N >> 2, (M + 7) >> 3, 1);
+            return;
+        }
+        const few = !q8 && N <= 1024 && K <= 1024 && M <= 64;
+        let pipe = few ? c.q4f4 : c.q4f8;
+        if (q8) pipe = K === 4096 ? c.q8f8x4 : c.q8f8;
+        else if (K % 768 === 0 && K > 768 && M <= 90) pipe = c.q4f8x3;
+        pass.setPipeline(pipe);
+        pass.setBindGroup(0, mm.bg, [dynOff]);
+        pass.dispatchWorkgroups(few ? (M + 3) >> 2 : (M + 7) >> 3, N >> 6, 1);
+    }
+
+    // Gate and up of a feed-forward layer as one product. False: the caller does it in two steps.
     _dispatchSwiglu(pass, mmGu, H, K, M) {
-        if (M <= 1 || mmGu.dtype !== 'q4f' || (H & 31) !== 0 || (K & 255) !== 0) {
+        const { columns } = this.pipes;
+        if (!columns || M <= 1 || mmGu.dtype !== 'q4f' || (H & 63) !== 0 || (K & 255) !== 0) {
             return false;
         }
-        const pipe32 = this.pipes.mm_q4f_swiglu_32;
-        const pipe64 = this.pipes.mm_q4f_swiglu_64;
-        if (!pipe32) return false;
-
-        const dynOff = this._pushU(H, K, M, 0, H, mmGu.hasBias, 0, 0);
-        if (M <= 80) {
-            pass.setPipeline(pipe32);
-            pass.setBindGroup(0, mmGu.bg, [dynOff]);
-            pass.dispatchWorkgroups(H >> 5, (M + 31) >> 5, 1);
-        } else {
-            pass.setPipeline(pipe64);
-            pass.setBindGroup(0, mmGu.bg, [dynOff]);
-            pass.dispatchWorkgroups(H >> 5, (M + 63) >> 6, 1);
-        }
+        const rows = M <= (K === ENC_DIM ? 20 : 40) ? 8 : 14;
+        pass.setPipeline(rows === 8 ? columns.fused8 : columns.fused14);
+        pass.setBindGroup(0, mmGu.bg, [this._pushU(H, K, M, 0, H, mmGu.hasBias, 0, 0)]);
+        pass.dispatchWorkgroups(Math.ceil(M / rows), H >> 6, 1);
         return true;
     }
 
@@ -599,10 +575,9 @@ export class WebGpuCohereEngine {
             pass.setBindGroup(0, this.bg.sub_dw2, [d1]);
             pass.dispatchWorkgroups(T2, 32, 1);
 
-            const subPwPipe = this.pipes.sub_pw_wmma || this.pipes.sub_pw;
             const npix2 = T2 * 32;
             const d2 = this._pushU(npix2);
-            pass.setPipeline(subPwPipe);
+            pass.setPipeline(this.pipes.sub_pw);
             pass.setBindGroup(0, this.bg.sub_pw3, [d2]);
             pass.dispatchWorkgroups((npix2 + 63) >> 6, 4, 1);
 
@@ -613,7 +588,7 @@ export class WebGpuCohereEngine {
 
             const npix3 = T3 * 16;
             const d4 = this._pushU(npix3);
-            pass.setPipeline(subPwPipe);
+            pass.setPipeline(this.pipes.sub_pw);
             pass.setBindGroup(0, this.bg.sub_pw6, [d4]);
             pass.dispatchWorkgroups((npix3 + 63) >> 6, 4, 1);
 
