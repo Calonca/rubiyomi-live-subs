@@ -151,6 +151,8 @@ static void conv1d_k3_p1_relu(const float *in, int C_in, int T_in,
     }
 }
 
+/* Runs the layers of Silero VAD v5 (MIT), read from its ONNX file:
+ * https://github.com/snakers4/silero-vad */
 float q3a_vad_step(const q3a_vad_model *m, q3a_vad_state *st, const float pcm512[Q3A_VAD_FRAME_SAMPLES]) {
     if (!m || !st || !pcm512) return 0.0f;
 

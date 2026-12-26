@@ -7,6 +7,9 @@
 // - Decoder Cross-KV RMSNorm + FP16-Packed Cache (pack2x16float)
 // - Decoder Causal Self-Attn GQA-2 (8Q/4KV, Hd=128) + Cross-Attn (8Q/8KV)
 // - Strictly core WGSL 1.0 (NO subgroups, NO shader-f16, WG <= 256, LDS <= 16 KiB)
+// - The calculations follow Cohere's model code in Hugging Face Transformers (Apache 2.0):
+//   https://github.com/huggingface/transformers/blob/main/src/transformers/models/cohere_asr_v2/modeling_cohere_asr_v2.py
+//   "From" below names the class there.
 // ============================================================================
 
 struct CohereUniforms {
@@ -101,6 +104,7 @@ fn c2a_unpack_i8x4(w: u32) -> vec4<f32> {
 
 // ============================================================================
 // 1. SUBSAMPLER CONV0: Conv2d(1 -> 256, k=3x3, s=2, p=1) + bias + SiLU
+//     From CohereAsrV2EncoderSubsamplingConv2D
 //    Bindings: 0=u, 1=mel[T0,128], 2=w[256,9], 3=b[256], 4=out[T1,64,256]
 //    Uniforms: p0=T0, p1=T1
 //    Grid: (T1, 64, 1), WG: (256, 1, 1)  [2D grid stays <= 65535 for any T1!]
@@ -141,6 +145,7 @@ fn c2a_sub_c0_s2_silu(
 
 // ============================================================================
 // 2. SUBSAMPLER DEPTHWISE CONV2D (256 -> 256, k=3x3, s=2, p=1) + bias
+//     From CohereAsrV2EncoderSubsamplingConv2D
 //    Bindings: 0=u, 1=in[Tin,Fin,256], 2=w[256,9], 3=b[256], 4=out[Tout,Fout,256]
 //    Uniforms: p0=Tin, p1=Fin, p2=Tout, p3=Fout
 //    Grid: (Tout, Fout, 1), WG: (256, 1, 1)
@@ -182,6 +187,7 @@ fn c2a_sub_dw3_s2(
 
 // ============================================================================
 // 3. SUBSAMPLER POINTWISE 1x1 CONV (256 -> 256) + bias + SiLU
+//     From CohereAsrV2EncoderSubsamplingConv2D
 //    Outer-product FMA GEMM (BM=64 pix x BN=64 oc x BK=16, WG=128, 8 KiB LDS,
 //    8x4 = 32 FMAs/thread, ZERO bank conflicts!)
 //    Bindings: 0=u, 1=in[N_pix,256], 2=w[256,256], 3=b[256], 4=out[N_pix,256]
@@ -299,6 +305,7 @@ fn c2a_sub_pw1x1_silu(
 
 // ============================================================================
 // 4. ENCODER IN-PLACE Q/K PER-HEAD RMSNORM (Hd=96) + NEOX RoPE (theta=10000)
+//     From CohereAsrV2EncoderAttention and CohereAsrV2EncoderRotaryEmbedding
 //    Bindings: 0=u, 2=q_norm_w[96], 3=k_norm_w[96], 4=qkv[T, 2304] (read_write)
 //    Uniforms: p0=T, f0=eps
 //    Grid: (T, 16, 1), WG: (96, 1, 1) (wg_y 0..7 = Q, 8..15 = K)
@@ -343,6 +350,7 @@ fn c2a_enc_qk_norm_rope_hd96(
 
 // ============================================================================
 // 5. ENCODER BIDIRECTIONAL TILED ONLINE-SOFTMAX ATTENTION (H=8, Hd=96)
+//     From CohereAsrV2EncoderAttention
 //    Bindings: 0=u, 10=qkv_v4[T, 576] (vec4<f32>), 4=out_f32[T, 768]
 //    Uniforms: p0=T
 //    Grid: (ceil(T / 16), 8, 1), WG: (128, 1, 1) (16 queries x 8 lanes/query)
@@ -454,6 +462,7 @@ fn c2a_enc_attn_hd96(
 
 // ============================================================================
 // 6. CONFORMER CONV MIDDLE: FUSED GLU + DEPTHWISE CONV1D (k=9, BN-FOLDED) + SiLU
+//     From CohereAsrV2EncoderConvolutionModule
 //    Bindings: 0=u, 1=pw1[T,1536], 2=dw_w[768,9], 3=dw_b[768], 4=out[T,768]
 //    Uniforms: p0=T
 //    Grid: (12, ceil(T / 32), 1), WG: (64, 1, 1) (64 channels x 32 frames, 10 KiB LDS)
@@ -501,6 +510,7 @@ fn c2a_conv_glu_dw9_silu(
 
 // ============================================================================
 // 7a. TIED Q8F TOKEN EMBEDDING LOOKUP (K = 1024 = 4 x blk_q8f)
+//     From CohereAsrV2Decoder
 //     Bindings: 0=u, 5=W_q8(u32), 6=tok_ids(u32), 4=out[B, 1024]
 //     Uniforms: p0=B_total
 //     Grid: (B_total, 4, 1), WG: (64, 1, 1)
@@ -531,6 +541,7 @@ fn c2a_embed_q8f_k1024(
 
 // ============================================================================
 // 8. CROSS-ATTN K RMSNORM (Hd=128, NO RoPE) + PACKED FP16 CROSS KV CACHE
+//     From CohereAsrV2CrossAttention
 //    Bindings: 0=u, 1=kv_in[T_enc,2048], 2=k_norm_w[128], 8=k_cache(u32), 9=v_cache(u32)
 //    Uniforms: p0=T_enc, f0=eps
 //    Grid: (T_enc, 8, 1), WG: (128, 1, 1)
@@ -570,6 +581,7 @@ fn c2a_dec_cross_kv_pack(
 
 // ============================================================================
 // 9. DECODER SELF-ATTN Q/K RMSNORM + NEOX RoPE (theta=10000) + PACKED FP16 KV CACHE
+//     From CohereAsrV2Attention and CohereAsrV2RotaryEmbedding
 //    Bindings: 0=u, 1=qkv[B,2048], 2=q_norm_w[128], 3=k_norm_w[128],
 //              5=tok_pos[B], 4=q_out[B,1024], 8=k_cache(u32), 9=v_cache(u32)
 //    Uniforms: p0=B_total, f0=eps
@@ -636,6 +648,7 @@ fn c2a_dec_qk_norm_rope_kv(
 
 // ============================================================================
 // 10. DECODER SELF-ATTN CAUSAL GQA-2 (8 Q / 4 KV, Hd=128) — 16x16 SPLIT-KV
+//     From CohereAsrV2Attention
 //     Bindings: 0=u, 1=q_in[B,1024], 5=k_cache(read), 6=v_cache(read),
 //               7=tok_pos[B], 4=out[B,1024]
 //     Uniforms: p0=B_total, p1=max_kv_len (uniform loop bound >= max(tok_pos)+1)
@@ -744,6 +757,7 @@ fn c2a_dec_self_attn_gqa2(
 
 // ============================================================================
 // 11. FUSED DECODER CROSS-ATTN: Q RMSNORM + 16x16 SPLIT-KV ATTENTION (Hd=128)
+//     From CohereAsrV2CrossAttention
 //     Bindings: 0=u, 1=q_in[B,1024], 2=q_norm_w[128], 5=k_cache(read),
 //               6=v_cache(read), 4=out[B,1024]
 //     Uniforms: p0=B_total, p1=T_enc, f0=eps
@@ -869,6 +883,7 @@ fn c2a_dec_cross_qnorm_attn(
 
 // ============================================================================
 // 11. Aux CTC Alignment Helpers: In-Pass F32 Copy & Row LogSoftmax Gather
+//     From CohereAsrV2EncoderCTCHead
 // ============================================================================
 
 // Copy u.p0 floats from c_in0[u.p1 + idx] -> c_out0[u.p2 + idx] without breaking compute pass.

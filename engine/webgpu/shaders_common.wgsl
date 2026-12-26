@@ -8,6 +8,8 @@
 //   + compact BM=32xBN=64xBK=16 (6 KiB LDS) for short windows & spec verify
 // - Hardware unpack4x8unorm / unpack4x8snorm (core WGSL 1.0)
 // - GPU-resident multi-step AR argmax chaining (eliminates per-token mapAsync IPC!)
+// - The Q4F and Q8F formats and matrix products come from the Qwen engine (MIT):
+//   https://github.com/Calonca/local-llms-rdna-3.5/tree/main/qwen-35b-a3b/kernels
 // ============================================================================
 
 struct CommonUniforms {
