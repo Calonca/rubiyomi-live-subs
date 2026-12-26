@@ -1,6 +1,6 @@
 # Privacy of Rubiyomi Live Subs
 
-*Last changed on 26 December 2026.*
+*Last changed on 27 December 2026.*
 
 The people who make this extension collect nothing. There is no account, no statistics, no
 advertising and no server of ours. The extension listens to a tab only after you press
@@ -33,7 +33,8 @@ sending stops at once.
 
 A link such as "Open on jpdb.io" on the word card opens that word on the service's website when you
 click it. For look-ahead on sites with a plain video file, your browser reads that file a second time
-from the same site.
+from the same site. Look-ahead stays off for videos with copy protection, also if their sound is not
+encrypted: at the first sign of the protection, everything kept from their sound is dropped.
 
 jpdb.io, jiten.moe, WaniKani, Hugging Face and Anki have their own privacy rules. They get only what
 the table says. We sell nothing, share nothing with anyone else, and no person reads your data.
