@@ -24,11 +24,12 @@ https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
 revision d99838e261282b5198596c33d7a106ca66230ff0, by Cohere and Cohere Labs
 Apache License, Version 2.0
 
-Changes: the weights were quantized to a mix of 4 and 8 bits and cut into files
-of at most 60 MiB; the tokenizer and the mel filters were repacked. The model's
-word-timing head (aux_ctc.heads.8) was quantized to 8 bits and is a file of its
-own, inside the packaged extension. The other alignment parts were left out.
-The scripts are in engine/pack/.
+Changes: the weights were quantized to a mix of 4 and 8 bits and put into one
+GGUF file, with the names and metadata of transcribe.cpp (MIT License,
+https://github.com/handy-computer/transcribe.cpp). The extension cuts it into
+files of at most 60 MiB and repacks the tokenizer and the mel filters. The
+model's word-timing head (aux_ctc.heads.8) was also quantized to 8 bits and is a
+file of its own, inside the packaged extension. The scripts are in engine/pack/.
 
 ==============================================================================
 pyannote segmentation-3.0 (finds changes of speaker)
@@ -65,7 +66,8 @@ Silero VAD, release 6.3 (finds speech)
 ==============================================================================
 
 https://github.com/snakers4/silero-vad
-Changes: the 16 kHz weights were repacked (engine/pack/pack_silero_vad.py).
+Changes: the 16 kHz weights were repacked (engine/pack/pack_silero_vad.py). The
+file is inside the packaged extension.
 
 MIT License
 
