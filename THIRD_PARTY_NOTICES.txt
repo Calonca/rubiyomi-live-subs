@@ -32,6 +32,19 @@ model's word-timing head (aux_ctc.heads.8) was also quantized to 8 bits and is a
 file of its own, inside the packaged extension. The scripts are in engine/pack/.
 
 ==============================================================================
+Hugging Face Transformers (sound preparation and word timing for Cohere's model)
+==============================================================================
+
+https://github.com/huggingface/transformers
+Copyright 2025 The HuggingFace Inc. team. All rights reserved.
+Copyright 2026 Cohere and the HuggingFace Inc. team. All rights reserved.
+Apache License, Version 2.0
+
+Changes: two parts were rewritten in C. engine/src/c2a_mel.c follows
+feature_extraction_cohere_asr.py, and engine/src/c2a_ctc.c follows _align_row in
+processing_cohere_asr_v2.py. None of its Python code is included.
+
+==============================================================================
 pyannote segmentation-3.0 (finds changes of speaker)
 ==============================================================================
 
