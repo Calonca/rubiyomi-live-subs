@@ -107,6 +107,17 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
+Zen Old Mincho Bold (letters in the icon)
+==============================================================================
+
+https://github.com/googlefonts/zen-oldmincho
+Copyright 2021 The Zen Old Mincho Project Authors
+SIL Open Font License, Version 1.1 (https://openfontlicense.org)
+
+The two letters in extension/icons/ are outlines from this font. The font itself is
+not included.
+
+==============================================================================
 JMdict (Japanese-English dictionary)
 ==============================================================================
 
