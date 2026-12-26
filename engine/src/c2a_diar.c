@@ -572,7 +572,9 @@ static void maxpool3_tc(const float *in, int T_in, int C, float *out) {
     }
 }
 
-/* Core forward pass starting from precomputed conv0_raw[T0, 80] and waveform mean/var. */
+/* Core forward pass starting from precomputed conv0_raw[T0, 80] and waveform mean/var.
+ * Runs the layers of pyannote segmentation 3.0 (MIT), read from its ONNX file:
+ * https://huggingface.co/onnx-community/pyannote-segmentation-3.0 */
 static int forward_from_conv0(c2a_diar_ctx_t *ctx,
                               const float *conv0_raw, int T0,
                               float wav_alpha, float wav_beta,

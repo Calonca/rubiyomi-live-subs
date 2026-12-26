@@ -93,6 +93,8 @@ static inline void fft512(float *re, float *im) {
     }
 }
 
+/* Follows _torch_extract_fbank_features in Hugging Face Transformers (Apache 2.0):
+ * https://github.com/huggingface/transformers/blob/main/src/transformers/models/cohere_asr/feature_extraction_cohere_asr.py */
 int c2a_compute_mel_incremental(
     const float *pcm,
     int          n_samples,

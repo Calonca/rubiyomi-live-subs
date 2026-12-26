@@ -104,6 +104,9 @@ int c2a_ctc_prepare(const c2a_ctc_map_t *m,
     return U;
 }
 
+/* Follows _align_row in Hugging Face Transformers (Apache 2.0), with its own Viterbi search
+ * in place of torchaudio's forced_align:
+ * https://github.com/huggingface/transformers/blob/main/src/transformers/models/cohere_asr_v2/processing_cohere_asr_v2.py */
 int c2a_ctc_align(const c2a_ctc_plan_t *plan,
                   const float *log_probs, int T_enc, int T_mel,
                   float *out_tok_start_sec, float *out_tok_end_sec) {
