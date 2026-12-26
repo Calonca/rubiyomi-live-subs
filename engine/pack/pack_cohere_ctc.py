@@ -9,7 +9,7 @@ Format ("C2CT" v1, little-endian, 256-byte aligned sections):
     u32 magic          = 0x54433243 ("C2CT")
     u32 version        = 1
     u32 ctc_vocab_raw  = 14965
-    u32 ctc_vocab_pad  = 14976 (multiple of 64 for WebGPU mm_q8f_wmma / mm_q8f_gemm)
+    u32 ctc_vocab_pad  = 14976 (multiple of 64 for WebGPU matmul_q8f_gemm)
     u32 enc_dim        = 768   (multiple of 256 for Q8F)
     u32 ctc_layer      = 8     (0-indexed Conformer block whose output feeds aux_ctc)
     u32 blank_id       = 14964
