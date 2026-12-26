@@ -1,0 +1,15 @@
+cohere-transcribe-2.0-nano-Q4_1.gguf is derived from Cohere Transcribe 2 Nano
+(https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano, revision
+d99838e261282b5198596c33d7a106ca66230ff0) by Cohere and Cohere Labs, under the
+Apache License, Version 2.0 (LICENSE).
+
+It was changed:
+- The weights were quantized. Encoder and decoder layers: 4 bits. Embedding and the bridge between
+  encoder and decoder: 8 bits. The linear layer of the subsampler stays 16-bit; norms, biases,
+  small convolutions and the alignment head are 32-bit floating point.
+- The weights were renamed and put into one GGUF file with the settings, the tokenizer and the mel filters.
+
+The settings and names in the GGUF are those of transcribe.cpp
+(https://github.com/handy-computer/transcribe.cpp); its metadata was copied from
+https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf, revision
+e964315c3683c5c767418452ccce0819f455ac11, published under the Apache License 2.0.
