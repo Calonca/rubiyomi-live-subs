@@ -295,6 +295,8 @@ async function handleStartCapture(msg) {
     config,
   });
 
+  // By a stop or by a newer start: those set the state.
+  if (/^cancelled/i.test(resp?.error)) return resp;
   if (!resp?.ok) {
     liveState.state = 'error';
     liveState.error = resp?.error || 'Failed to start live engine';
