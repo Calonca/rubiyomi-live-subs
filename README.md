@@ -4,6 +4,8 @@ A Chrome extension that writes live subtitles for the sound of any tab. The spee
 runs on your own graphics card; no sound is sent to a server. The subtitles stay on your computer
 too, unless you choose jpdb.io or jiten.moe for Japanese words and agree to it.
 
+On the [website](https://calonca.github.io/rubiyomi-live-subs/), the speech recognition can be tried in the browser.
+
 - **Japanese subtitles are for learning.** Click a word for its reading and meanings. Words are
   coloured by your cards in Anki, jpdb.io or jiten.moe, or by their stage on WaniKani, and you can
   grade or add cards from the video.
