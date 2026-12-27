@@ -226,6 +226,8 @@ async function ankiFields() {
 async function status() {
   const r = await ask({ type: 'words-status' });
   if (!r.ok) return;
+  $('protectedNote').hidden = !r.isProtected;
+  $('protectedNote').textContent = `${r.isProtected === 'maybe' ? 'This page embeds a player that may be copy-protected' : 'This video is copy-protected'}, so its subtitles are looked up on this computer.`;
   const e = r.engine;
   $('dictStatus').textContent = e?.state === 'ready'
     ? `Built-in dictionary: JMdict of ${e.version?.jmdict_date || 'unknown date'}, IPADIC ${e.version?.ipadic || ''}`

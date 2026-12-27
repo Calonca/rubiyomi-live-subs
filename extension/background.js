@@ -24,7 +24,7 @@ function sendCaption(tabId, msg) {
     return;
   }
   captionChain = captionChain
-    .then(() => stampWords(msg, { offscreen: toOffscreen, send: (m) => sendToTabSafe(tabId, m) }))
+    .then(() => stampWords(msg, { offscreen: toOffscreen, tab: tabId, send: (m) => sendToTabSafe(tabId, m) }))
     .then((m) => sendToTabSafe(tabId, m), () => sendToTabSafe(tabId, msg));
 }
 
@@ -420,7 +420,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type.startsWith('OFFSCREEN_')) return false;
 
   if (msg.type.startsWith('words-')) {
-    onWords(msg, { offscreen: toOffscreen, lang: async () => (await loadConfig()).lang })
+    onWords(msg, { offscreen: toOffscreen, lang: async () => (await loadConfig()).lang, tab: _sender?.tab?.id, captured: liveState.activeTabId })
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
     return true;

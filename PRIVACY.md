@@ -20,16 +20,27 @@ advertising and no server of ours. The extension listens to a tab only after you
 | To | When | What |
 |---|---|---|
 | Hugging Face | At the first start, or when you press Download | A request for the speech file. As with every download, the server sees your internet address. |
-| jpdb.io as the dictionary | While Japanese subtitles run, after you agree | Every finished line, also lines prepared ahead, and sometimes a line that is still being spoken. Your access key. |
+| jpdb.io as the dictionary | While Japanese subtitles run, after you agree | Every finished line, also lines prepared ahead, and sometimes a line that is still being spoken, but no line of a video with copy protection. Your access key. |
 | jpdb.io as the flashcard app | After you agree | Your access key, to read your decks. When you grade, add or mark a word: the word and your choice. The subtitle line goes with a word you add, and with a word you mark that is in none of your decks. |
-| jiten.moe as the dictionary | While Japanese subtitles run, after you agree | Every finished line, also lines prepared ahead. Your access key. |
-| jiten.moe as the flashcard app | After you agree | Your access key, to read your cards. While Japanese subtitles run: the words in them, as numbers of dictionary entries, to give them their colours. When you grade, add or mark a word: the word and your choice, and the subtitle line if the word is not one of your cards yet. |
+| jiten.moe as the dictionary | While Japanese subtitles run, after you agree | Every finished line, also lines prepared ahead, but no line of a video with copy protection. Your access key. |
+| jiten.moe as the flashcard app | After you agree | Your access key, to read your cards. While Japanese subtitles run, except for a video with copy protection: the words in them, as numbers of dictionary entries, to give them their colours. When you grade, add or mark a word: the word and your choice, and the subtitle line if the word is not one of your cards yet. |
 | WaniKani | When you choose it and save your access key | Your access key, to read its word list and your progress. Your reviews, when you press Correct or Wrong. No subtitle lines. |
 | Anki | When you choose it | Goes to the AnkiConnect address in the popup, normally on this computer. A card you add holds the word, its reading and meanings, and the subtitle line. Anki may copy your cards to its own service, if you set that up in Anki. |
 
 You agree in the popup, separately for the dictionary and the flashcard app. Before that, nothing in
 your subtitles is sent, also if you had chosen the service in an older version. When you change back,
 sending stops at once.
+
+**Videos with copy protection.** From the moment the extension finds the protection until the page is
+loaded again, no subtitle of that tab is sent by itself. The built-in dictionary finds the words. Only
+when you grade, add or mark a word, that word and its line can be sent, as in the table.
+
+The extension cannot look into a player that a page embeds from another website. If the page permits
+that player to use copy protection, it is treated as protected while it is on the page, also when its
+video is not. The exception is a player smaller than a video of the page itself that is playing with
+sound. Not noticed are players that the page hides, makes very small or keeps in a separate part of
+itself (a shadow root), and protection that does not use the browser's own system for it (Encrypted
+Media Extensions).
 
 A link such as "Open on jpdb.io" on the word card opens that word on the service's website when you
 click it. For look-ahead on sites with a plain video file, your browser reads that file a second time

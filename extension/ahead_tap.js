@@ -303,6 +303,7 @@
   let timer = null;
   let enabled = true;
   let isProtected = false; // until the page is loaded again
+  let hookAnswered = false; // the hook has said whether it saw copy protection before Start
 
   const ignore = (id) => window.postMessage({ __rubiyomiTapIgnore: id }, location.origin === 'null' ? '*' : location.origin);
   const send = (msg) => { try { chrome.runtime.sendMessage(msg).catch(() => {}); } catch { /* reloaded */ } };
@@ -452,6 +453,8 @@
     try {
       if (m.kind === 'protected') {
         protect();
+      } else if (m.kind === 'clear') {
+        hookAnswered = true;
       } else if (m.kind === 'new') {
         buffers.delete(m.id);
         const st = bufferFor(m.id, m.mime);
@@ -469,6 +472,42 @@
         if (st) st.sniff = null;
       }
     } catch { /* a stream we cannot read: it stays live */ }
+  });
+
+  // May what is heard come from a player of another origin that uses copy protection? The page has
+  // to permit that, and more cannot be seen from here. A frame smaller than a video of the page
+  // that plays with sound, such as an advertisement, does not count.
+  function mayEmbedProtected() {
+    let own = 0;
+    let embedded = 0;
+    const area = (el) => {
+      const { width, height } = el.getBoundingClientRect();
+      return width >= 50 && height >= 50 && el.checkVisibility({ visibilityProperty: true }) ? width * height : 0;
+    };
+    // The attribute counts too: Chrome's answer is about the address in `src`, and the frame may
+    // have been sent on to another one.
+    const permitted = (frame) => (frame.permissionsPolicy || frame.featurePolicy)?.allowsFeature('encrypted-media')
+      || /(^|;)\s*encrypted-media(?!\s+'none')/i.test(frame.allow);
+    const look = (doc) => {
+      for (const v of doc.querySelectorAll('video, audio')) {
+        window.__rubiyomiAheadTap.isProtected(v);
+        if (!v.paused && !v.muted && v.volume > 0) own = Math.max(own, area(v));
+      }
+      for (const frame of doc.querySelectorAll('iframe')) {
+        if (frame.contentDocument) look(frame.contentDocument); // of the same origin
+        else if (permitted(frame)) embedded = Math.max(embedded, area(frame));
+      }
+    };
+    look(document);
+    return embedded > 0 && embedded >= own;
+  }
+
+  // words/service.js asks before it sends anything from the subtitles. 'maybe': a player in a frame
+  // may be protected; null: not known yet.
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg?.type !== 'COPY_PROTECTION') return;
+    const embedded = mayEmbedProtected(); // finds keys as well
+    reply({ isProtected: isProtected || (embedded ? 'maybe' : hookAnswered ? false : null) });
   });
 
   window.__rubiyomiAheadTap = {
