@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rubiyomi Live Subs</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body data-screen="home">
+  <main id="home">
+    <header>
+      <img src="icons/logo.svg" alt="" width="32" height="32">
+      <h1>Live Subs</h1>
+      <span class="live" data-when="running"><i></i>Live</span>
+      <button type="button" class="icon" id="toSettings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+    </header>
+
+    <section class="pane" data-when="ready">
+      <div>
+        <p class="small">In this tab</p>
+        <p class="lead" id="tabTitle"></p>
+      </div>
+      <button type="button" class="big" id="startBtn">Start subtitles</button>
+    </section>
+
+    <section class="pane" data-when="starting">
+      <div>
+        <p class="lead">Starting subtitles</p>
+        <p class="small">This takes a few seconds.</p>
+      </div>
+      <button type="button" class="big plain stop">Cancel</button>
+    </section>
+
+    <section class="pane" data-when="running">
+      <div class="line"><p id="lineNow"></p></div>
+      <button type="button" class="big plain stop" id="stopBtn">Stop subtitles</button>
+    </section>
+
+    <section class="pane" data-when="downloading">
+      <div>
+        <p class="lead">Downloading the speech file</p>
+        <p class="small" id="downloadNote"></p>
+      </div>
+      <div>
+        <div class="bar" role="progressbar" aria-label="Download" aria-valuemin="0"><div></div></div>
+        <div class="ends"><span id="downloadSize"></span><span id="downloadSpeed"></span></div>
+      </div>
+      <button type="button" class="big plain stop" id="cancelBtn">Cancel</button>
+    </section>
+
+    <section class="pane" data-when="problem">
+      <div role="alert">
+        <p class="lead bad" id="problemTitle"></p>
+        <p class="small" id="problemText"></p>
+      </div>
+      <button type="button" class="big" id="retryBtn">Try again</button>
+    </section>
+
+    <section class="pane" data-when="linux">
+      <div role="alert">
+        <p class="lead bad">WebGPU is off in Chrome</p>
+        <p class="small">Open the setting below, pick Enabled, then restart Chrome.</p>
+      </div>
+      <button type="button" class="big" data-flag="enable-vulkan">Open Vulkan</button>
+      <p class="small">This only needs doing once.</p>
+      <a class="centre" href="https://developer.chrome.com/docs/web-platform/webgpu/troubleshooting-tips" target="_blank" rel="noopener">Read how these Chrome settings work</a>
+    </section>
+    <div class="rows only-linux">
+      <button type="button" class="row quiet" id="toCommand"><span>Use a terminal command instead</span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+
+    <div class="rows">
+      <div class="row"><label for="langSelect">Spoken language</label><select id="langSelect"></select></div>
+      <button type="button" class="row only-ja" id="toWords"><span>Words and flashcards</span><span class="value"><span id="wordsValue"></span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>
+    </div>
+  </main>
+
+  <main id="words">
+    <header>
+      <button type="button" class="icon back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <h1>Words and flashcards</h1>
+    </header>
+
+    <section class="pane" id="consent" hidden>
+      <div>
+        <p class="lead" id="consentTitle"></p>
+        <p class="small" id="consentText"></p>
+      </div>
+      <button type="button" class="big" id="consentYes">Agree</button>
+      <button type="button" class="big plain" id="consentNo"></button>
+      <a class="centre" href="https://github.com/Calonca/rubiyomi-live-subs/blob/main/PRIVACY.md" target="_blank" rel="noopener">What leaves your computer</a>
+    </section>
+
+    <section class="pane" id="wordsForm">
+      <div class="line example">
+        <p lang="ja"><span data-state="known">電車</span>が<span data-state="known">来る</span>まで、<span data-state="learning">少し</span><span data-state="due">歩きません</span>か。</p>
+        <div class="legend"><span data-state="new">New</span><span data-state="learning">Learning</span><span data-state="due">To review</span><span data-state="known">Known</span></div>
+      </div>
+      <label class="field">Dictionary
+        <select id="parseSelect"><option value="offline">Built-in, no internet needed</option><option value="jpdb">jpdb.io</option><option value="jiten">jiten.moe</option></select>
+      </label>
+      <div class="key" id="parseKey"></div>
+      <label class="field">Flashcard app
+        <select id="cardsSelect"><option value="none">None</option><option value="anki">Anki</option><option value="jpdb">jpdb.io</option><option value="wanikani">WaniKani</option><option value="jiten">jiten.moe</option></select>
+      </label>
+      <div class="key" id="cardsKey"></div>
+      <label class="field" id="jpdbDeckRow">Deck for new cards<select id="jpdbDeckSelect"></select></label>
+      <div class="pane inner" id="ankiConnection">
+        <p class="small">Open Anki with the AnkiConnect add-on, then connect. Words you add are saved in Anki with their subtitle line.</p>
+        <div class="pair">
+          <label class="field">Address<input type="url" id="ankiUrlInput" spellcheck="false" placeholder="http://127.0.0.1:8765"></label>
+          <label class="field">Access key<input type="password" id="ankiKeyInput" spellcheck="false" placeholder="Only if you set one"></label>
+        </div>
+        <button type="button" class="mid" id="ankiConnect">Connect</button>
+      </div>
+      <div class="pair" id="ankiFields">
+        <label class="field">Deck<select id="ankiDeckSelect"></select></label>
+        <label class="field">Note type<select id="ankiNoteSelect"></select></label>
+        <label class="field">Word<select id="ankiWordField"></select></label>
+        <label class="field">Meaning<select id="ankiMeaningField"></select></label>
+        <label class="field">Reading<select id="ankiReadingField"></select></label>
+        <label class="field">Sentence<select id="ankiSentenceField"></select></label>
+      </div>
+      <p class="small bad" id="wordsError" role="alert" hidden></p>
+      <button type="button" class="mid" id="syncBtn"><span>Update word colours</span><small id="syncState" hidden></small></button>
+    </section>
+  </main>
+
+  <main id="terminal">
+    <header>
+      <button type="button" class="icon back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <h1>WebGPU is off in Chrome</h1>
+    </header>
+    <section class="pane">
+      <p class="small">Fully close Chrome, open a terminal, then restart it with the command below.</p>
+      <div class="pair" role="group" aria-label="How Chrome is installed">
+        <button type="button" class="choice" data-command="flatpak run com.google.Chrome">Flatpak</button>
+        <button type="button" class="choice" data-command="google-chrome">Standard package</button>
+      </div>
+      <pre id="command"></pre>
+      <button type="button" class="big" data-copy="command">Copy</button>
+      <a class="centre" href="https://developer.chrome.com/docs/web-platform/webgpu/troubleshooting-tips" target="_blank" rel="noopener">Learn what this command turns on</a>
+    </section>
+  </main>
+
+  <main id="settings">
+    <header>
+      <button type="button" class="icon back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <h1>Settings</h1>
+    </header>
+    <div class="rows">
+      <div class="slider">
+        <div class="ends"><label for="stabilitySlider">Subtitle updates</label><span id="stabilityLabel"></span></div>
+        <input type="range" id="stabilitySlider" min="0" max="100" step="25">
+        <div class="ends"><span>Sooner</span><span>Fewer changes</span></div>
+      </div>
+      <button type="button" role="switch" class="row tall" id="spkChange"><span>Split by speaker<small>New line when the voice changes</small></span><i></i></button>
+      <button type="button" role="switch" class="row tall" id="musicFilter"><span>Skip music<small>Leaves out singing and background music</small></span><i></i></button>
+      <button type="button" role="switch" class="row tall" id="cleanMode"><span>Remove filler words<small>Leaves out um, uh and similar</small></span><i></i></button>
+      <div class="row tall"><span>Speech model<small id="modelStatus"></small></span><span class="value"><button type="button" class="mini" id="downloadBtn"></button><button type="button" class="mini" id="removeBtn">Remove</button></span></div>
+      <div class="row"><span>Load model from folder</span><button type="button" class="mini" id="importBtn">Choose</button></div>
+      <div class="row"><span>Graphics card</span><span class="value" id="gpuState"></span></div>
+      <button type="button" class="row last" id="toAbout"><span>Download link and licences</span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+  </main>
+
+  <main id="about">
+    <header>
+      <button type="button" class="icon back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <h1>Download link and licences</h1>
+    </header>
+    <div class="pane">
+      <label class="field" for="baseUrlInput">Download address for the speech model
+        <span class="keyed"><input type="url" id="baseUrlInput" spellcheck="false"><button type="button" class="mini" id="saveUrlBtn">Save</button></span>
+      </label>
+      <p class="small bad" id="urlError" role="alert" hidden></p>
+      <div class="pair">
+        <button type="button" class="choice" id="defaultUrlBtn">Standard address</button>
+        <button type="button" class="choice" id="localUrlBtn">This computer</button>
+      </div>
+      <div>
+        <p>Graphics card</p>
+        <p class="small" id="gpuInfo"></p>
+        <p class="small" id="delay" hidden></p>
+      </div>
+      <div>
+        <p>Privacy</p>
+        <p class="small"><a href="https://github.com/Calonca/rubiyomi-live-subs/blob/main/PRIVACY.md" target="_blank" rel="noopener">What leaves your computer</a></p>
+      </div>
+      <div>
+        <p>Licences</p>
+        <ul class="small">
+          <li>Rubiyomi Live Subs, MIT</li>
+          <li>Cohere Transcribe 2 Nano, Apache 2.0</li>
+          <li>Silero VAD v5, MIT</li>
+          <li>pyannote segmentation 3.0, MIT</li>
+          <li>lindera, MIT</li>
+          <li><a href="https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project" target="_blank" rel="noopener">JMdict</a>, CC BY-SA 4.0. It belongs to the <a href="https://www.edrdg.org/" target="_blank" rel="noopener">EDRDG</a> and is used under its <a href="https://www.edrdg.org/edrdg/licence.html" target="_blank" rel="noopener">licence</a>, through jmdict-simplified.</li>
+          <li>mecab-ipadic, NAIST</li>
+        </ul>
+        <p class="small"><a href="THIRD_PARTY_NOTICES.txt" target="_blank">All notices</a></p>
+        <p class="small" id="dictStatus"></p>
+      </div>
+    </div>
+  </main>
+
+  <main id="import">
+    <header>
+      <img src="icons/logo.svg" alt="" width="32" height="32">
+      <h1>Load model from folder</h1>
+    </header>
+    <section class="pane">
+      <p class="small" id="importNote" role="status"></p>
+      <div id="importProgress" hidden><div class="bar" role="progressbar" aria-label="Checking the file" aria-valuemin="0"><div></div></div></div>
+      <button type="button" class="big" id="chooseBtn">Choose folder</button>
+      <input type="file" id="folderFileInput" webkitdirectory multiple hidden>
+    </section>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+  <script type="module" src="popup_words.js"></script>
+</body>
+</html>
