@@ -17,6 +17,15 @@ Changes: the network calls were rewritten in JavaScript, the rest compiles to
 WebAssembly.
 
 ==============================================================================
+Material Icons (icons on the word card)
+==============================================================================
+
+https://github.com/google/material-design-icons, by Google
+Apache License, Version 2.0
+
+Eight icons in extension/words_ui.js, without changes to their shapes.
+
+==============================================================================
 Cohere Transcribe 2 Nano (speech recognition model)
 ==============================================================================
 
