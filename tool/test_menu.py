@@ -128,6 +128,17 @@ FLAG_JS = """(() => {
 })()"""
 
 
+def popup_in(t, target):
+    """Opens the popup in a tab of the Bench t, as a click on the icon does. Its DevTools session."""
+    page = next(x for x in t.targets() if x['targetId'] == target)
+    tab = next(x for x in t.targets() if x['type'] == 'tab' and x['url'] == page['url'])
+    t.b.call('Extensions.triggerAction', {'id': t.id, 'targetId': tab['targetId']})
+    t.popup = wait(lambda: next((x for x in t.targets() if x['type'] == 'page' and f'{t.id}/popup.html' in x['url']), None), 'the popup')['targetId']
+    s = t.b.call('Target.attachToTarget', {'targetId': t.popup, 'flatten': True})['sessionId']
+    wait(lambda: t.b.evaluate("!!document.body?.dataset.home", session_id=s), 'the first screen')
+    return s
+
+
 def tabs_and_sites():
     """The popup, opened as a click on the icon does, in the tab with the subtitles and in another.
     The sites are names for this computer that the extension has no access to beforehand."""
@@ -151,14 +162,7 @@ def tabs_and_sites():
         b.evaluate("void chrome.runtime.sendMessage({ type: 'STATUS_UPDATE', state: 'running' }).catch(() => {})", session_id=off)
         wait(lambda: badge(first) == 'ON', 'the mark on the icon')
 
-        def open_popup(target):
-            page = next(x for x in t.targets() if x['targetId'] == target)
-            tab = next(x for x in t.targets() if x['type'] == 'tab' and x['url'] == page['url'])
-            b.call('Extensions.triggerAction', {'id': t.id, 'targetId': tab['targetId']})
-            t.popup = wait(lambda: next((x for x in t.targets() if x['type'] == 'page' and f'{t.id}/popup.html' in x['url']), None), 'the popup')['targetId']
-            s = b.call('Target.attachToTarget', {'targetId': t.popup, 'flatten': True})['sessionId']
-            wait(lambda: b.evaluate("!!document.body?.dataset.home", session_id=s), 'the first screen')
-            return s
+        open_popup = lambda target: popup_in(t, target)  # noqa: E731
 
         def close_popup():
             b.call('Target.closeTarget', {'targetId': t.popup})
@@ -249,6 +253,69 @@ def tabs_and_sites():
         print('the popup in the tab with the subtitles, in another one, and after other pages and sites')
     finally:
         chrome.close()
+
+
+class SlowModel(http.server.BaseHTTPRequestHandler):
+    """The model's page, so slow that the download never ends."""
+    loading = 0  # requests being answered
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        a, b = (int(x) for x in self.headers['Range'].split('=')[1].split('-'))
+        self.send_response(206)
+        self.send_header('Content-Range', f'bytes {a}-{b}/{b + 1}')
+        self.send_header('Content-Length', str(b - a + 1))
+        self.end_headers()
+        SlowModel.loading += 1
+        try:
+            for _ in range(a, b, 1000):
+                self.wfile.write(bytes(1000))
+                time.sleep(0.05)
+        except OSError:
+            pass  # the extension gave up
+        finally:
+            SlowModel.loading -= 1
+
+
+def cancel_first_start():
+    """The first start, with the popup left open while the model downloads: what it says, and one
+    press on Cancel. Chrome's software WebGPU stands in for a graphics card."""
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), SlowModel)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    chrome = HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging', '--window-size=1280,800', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader'])
+    try:
+        t = test_fullscreen.Bench(chrome, test_fullscreen.serve(), EXT_DIR)
+        t.ext(f"chrome.storage.local.set({{ asrConfig: {{ lang: 'en', modelBaseUrl: 'http://127.0.0.1:{srv.server_address[1]}' }} }}).then(() => 1)")
+        t.open()
+        s = popup_in(t, t.target)
+        ui = lambda js: t.b.evaluate(js, session_id=s)  # noqa: E731
+        # The popup refuses WebGPU without a graphics card.
+        t.b.call('Page.enable', session_id=s)
+        t.b.call('Page.addScriptToEvaluateOnNewDocument', {'source': "Object.defineProperty(GPUAdapterInfo.prototype, 'isFallbackAdapter', { get: () => false })"}, session_id=s)
+        t.b.call('Page.reload', session_id=s)
+        wait(lambda: ui('document.body?.dataset.home') == 'ready', 'the button to start')
+        ui("document.getElementById('startBtn').click()")
+        wait(lambda: SlowModel.loading and ui('document.body?.dataset.home') == 'downloading', 'the download')
+        note = ui("document.getElementById('downloadNote').innerText")
+        assert note == 'This happens only once. Your subtitles will start automatically when it finishes.', note
+        assert t.captured()
+        ui("window.screens = []; new MutationObserver(() => screens.push(document.body.dataset.home)).observe(document.body, { attributes: true })")
+        ui("document.getElementById('cancelBtn').click()")
+        wait(lambda: ui('document.body?.dataset.home') == 'ready', 'the button to start, after one press on Cancel', 8)
+        wait(lambda: not SlowModel.loading, 'the download to stop', 8)
+        time.sleep(1)  # nothing comes back
+        state = ui("chrome.runtime.sendMessage({ type: 'GET_STATE' }).then((r) => [r.state, r.activeTabId, r.error])")
+        assert state == ['idle', None, None], state
+        assert 'problem' not in ui('screens'), 'a cancelled start is no problem'
+        assert ui('document.body?.dataset.home') == 'ready' and not SlowModel.loading and not t.captured()
+        assert t.page("document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-root').classList.contains('cls-hidden')")
+        print('the first start: one press on Cancel ends the download and the start')
+    finally:
+        chrome.close()
+        srv.shutdown()
 
 
 def main():
@@ -438,6 +505,7 @@ def main():
     finally:
         chrome.close()
     tabs_and_sites()
+    cancel_first_start()
     print('ALL CHECKS PASSED')
 
 

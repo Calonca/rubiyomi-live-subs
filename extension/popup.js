@@ -343,6 +343,7 @@ async function init() {
     if (msg?.type === 'STATUS_UPDATE') {
       const before = state.state;
       for (const k of ['state', 'progress', 'error']) if (msg[k] !== undefined) state[k] = msg[k];
+      if (msg.tabId !== undefined) state.activeTabId = msg.tabId; // the start answers only when it has finished
       render();
       if (downloading() || before !== state.state) void renderModel();
     } else if (msg?.type === 'SUBTITLE_UPDATE' && Number.isFinite(msg.latencyMs)) {
