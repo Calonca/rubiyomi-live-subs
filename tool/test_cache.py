@@ -241,6 +241,7 @@ def main():
 
         # Another video in the same player, on the same page: a new store and a reset.
         n = len(ctl())
+        length('NaN')  # as in a real player: no length until the new video has loaded
         pev("fetch('/v.webm').then(r => r.blob()).then(b => { const v = document.getElementById('v'); v.src = URL.createObjectURL(b); return v.play(); }).then(() => true)")
         length(90)
         st = wait(lambda: (lambda s: s if s['key'] == f'ja|{base}/|90' else None)(state()), 'the other video')
