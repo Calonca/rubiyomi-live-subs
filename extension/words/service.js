@@ -41,29 +41,50 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[SETTINGS_KEY]) settingsMemo = null;
 });
 
+// Whether the page of a tab has found copy protection (ahead_tap.js): true, 'maybe' for a
+// player in a frame, false, or null when it has not said yet. Asked every time, as another page may
+// have been loaded into the tab.
+async function copyProtected(tab) {
+  if (tab == null) return null;
+  const reply = await chrome.tabs.sendMessage(tab, { type: 'COPY_PROTECTION' }).catch(() => null);
+  return reply?.isProtected ?? null;
+}
+
+// The settings for what the subtitles of a tab send by themselves. Unless its page has said that
+// there is no copy protection, the built-in dictionary finds the words, and jiten.moe is not asked
+// for their colours. What the user clicks goes by wordSettings().
+async function settingsFor(tab) {
+  const s = await wordSettings();
+  if ((s.parse !== 'offline' || s.cards === 'jiten') && (await copyProtected(tab)) !== false) {
+    s.parse = 'offline';
+    if (s.cards === 'jiten') s.cardsHeld = true;
+  }
+  return s;
+}
+
 /**
- * A caption message on its way to the page, with its words found offline (`msg.words`, text ->
- * words): their card states go on them here. With jpdb.io or jiten.moe as the word finder, the
- * finished lines are also sent there, a batch at a time, and their words replace the offline
- * ones on the page (`words-seed`), most often before the line is due.
+ * A caption message on its way to the page of `tab`, with its words found offline (`msg.words`,
+ * text -> words): their card states go on them here. With jpdb.io or jiten.moe as the word finder,
+ * the finished lines are also sent there, a batch at a time, and their words replace the offline
+ * ones on the page (`words-seed`), most often before the line is due. Not with copy protection.
  */
-export async function stampWords(msg, { offscreen, send }) {
+export async function stampWords(msg, { offscreen, tab, send }) {
   if (!msg.words) return msg;
   try {
+    const page = { tab, send };
     const s = await wordSettings();
     const g = grader(s);
     if (g) {
       const all = Object.values(msg.words).flat();
       await stampStates(g, all);
-      if (msg.type === 'AHEAD_UPDATE' || msg.isFinal) freshen(all, send);
+      if (msg.type === 'AHEAD_UPDATE' || msg.isFinal) freshen(all, page);
     }
     if (onlineKey(s)) {
       const finished = msg.type === 'AHEAD_UPDATE'
         ? (msg.lines || []).map((l) => String(l.text || ''))
         : msg.isFinal ? [String(msg.finalized || '').trim(), ...(msg.segments || []).map((x) => String(x.text || ''))] : [];
-      for (const t of finished) if (msg.words[t]) refine.texts.add(t);
+      for (const t of finished) if (msg.words[t]) refine.texts.set(t, page);
       refine.offscreen = offscreen;
-      refine.send = send;
       void runRefine();
     }
   } catch { /* the offline words go as they are */ }
@@ -84,17 +105,17 @@ function onlineKey(s) {
 // a time; the words whose state changed get their new colour on the page (`words-states`).
 const FRESHEN_GAP_MS = 5000;
 const FRESHEN_PAUSE_MS = 60000; // after a failure
-const fresh = { words: new Map(), pending: new Map(), running: false, last: 0, send: null };
+// `pending`: key -> { word, page: { tab, send } }
+const fresh = { words: new Map(), pending: new Map(), running: false, last: 0 };
 
-function freshen(words, send) {
+function freshen(words, page) {
   for (const w of words) {
     const key = `${w.spelling}|${w.reading}`;
     fresh.words.delete(key);
     fresh.words.set(key, w);
-    fresh.pending.set(key, w);
+    fresh.pending.set(key, { word: w, page });
   }
   while (fresh.words.size > 1000) fresh.words.delete(fresh.words.keys().next().value);
-  fresh.send = send;
   void runFreshen();
 }
 
@@ -105,17 +126,28 @@ async function runFreshen() {
     while (fresh.pending.size) {
       const wait = fresh.last + FRESHEN_GAP_MS - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      const s = await wordSettings();
+      // The words of one tab at a time: what may be sent can differ.
+      const page = fresh.pending.values().next().value?.page;
+      if (!page) break;
+      const words = [];
+      for (const [key, p] of fresh.pending) {
+        if (p.page.tab !== page.tab) continue;
+        words.push(p.word);
+        fresh.pending.delete(key);
+      }
+      const s = await settingsFor(page.tab);
       const g = grader(s);
-      const words = [...fresh.pending.values()];
-      fresh.pending.clear();
-      if (!g?.service.refresh || s.cardsHeld) break;
+      if (!g?.service.refresh || s.cardsHeld) continue;
+      const may = async () => {
+        const now = await settingsFor(page.tab);
+        return now.cards === s.cards && !now.cardsHeld;
+      };
       fresh.last = Date.now();
       try {
-        await g.service.refresh(words);
+        await g.service.refresh(words, may);
       } catch {
         // The states held stay; a failed sync is what the popup tells about.
-        fresh.last += FRESHEN_PAUSE_MS;
+        if (await may()) fresh.last += FRESHEN_PAUSE_MS;
       }
       const heard = [...fresh.words];
       const states = await g.service.states(heard.map(([, w]) => w));
@@ -123,7 +155,7 @@ async function runFreshen() {
       heard.forEach(([key, w], i) => {
         if (states[i] && states[i] !== w.state) changed[key] = w.state = states[i];
       });
-      if (Object.keys(changed).length) fresh.send({ type: 'words-states', states: changed });
+      if (Object.keys(changed).length) page.send({ type: 'words-states', states: changed });
     }
   } catch { /* the colours stay as they are */ } finally {
     fresh.running = false;
@@ -133,7 +165,8 @@ async function runFreshen() {
 const REFINE_GAP_MS = 1000; // between parse calls
 const REFINE_PAUSE_MS = 60000; // after jiten.moe refuses one: its budget comes back in a minute
 const REFINE_BATCH = 40;
-const refine = { texts: new Set(), done: new Set(), running: false, last: 0, offscreen: null, send: null };
+// `texts`: line -> { tab, send }
+const refine = { texts: new Map(), done: new Set(), running: false, last: 0, offscreen: null };
 
 async function runRefine() {
   if (refine.running) return;
@@ -142,18 +175,21 @@ async function runRefine() {
     while (refine.texts.size) {
       const wait = refine.last + REFINE_GAP_MS - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      const texts = [...refine.texts].filter((t) => !refine.done.has(t)).slice(0, REFINE_BATCH);
+      for (const t of refine.texts.keys()) if (refine.done.has(t)) refine.texts.delete(t);
+      // The lines of one tab at a time: what may be sent can differ.
+      const page = refine.texts.values().next().value;
+      if (!page) break;
+      const texts = [...refine.texts.keys()].filter((t) => refine.texts.get(t).tab === page.tab).slice(0, REFINE_BATCH);
       for (const t of texts) refine.texts.delete(t);
-      if (!texts.length) { refine.texts.clear(); break; }
-      const s = await wordSettings();
+      const s = await settingsFor(page.tab);
       const key = onlineKey(s);
-      if (!key) { refine.texts.clear(); break; }
+      if (!key) continue; // these lines are dropped
       refine.last = Date.now();
       const reply = s.parse === 'jiten'
-        ? await jiten.parse(texts, async () => (await wordSettings()).parse === 'jiten').then((results) => ({ ok: true, results }), (e) => ({ ok: false, error: e.message }))
+        ? await jiten.parse(texts, async () => (await settingsFor(page.tab)).parse === 'jiten').then((results) => ({ ok: true, results }), (e) => ({ ok: false, error: e.message }))
         : await refine.offscreen({ type: 'OFFSCREEN_WORDS_PARSE', texts, mode: 'jpdb', key });
       if (!reply?.ok) {
-        if (!onlineKey(await wordSettings())) break; // changed back meanwhile
+        if (!onlineKey(await settingsFor(page.tab))) continue; // changed back meanwhile, or copy protection found
         if (s.parse === 'jiten') refine.last += REFINE_PAUSE_MS;
         await chrome.storage.session.set({ wordsError: reply?.error || 'jpdb.io did not answer' }).catch(() => {});
         continue;
@@ -162,13 +198,13 @@ async function runRefine() {
       if (g) {
         const all = reply.results.flat();
         await stampStates(g, all);
-        freshen(all, refine.send);
+        freshen(all, page);
       }
       if (s.parse === 'jiten') await chrome.storage.session.remove('wordsError').catch(() => {});
       const words = {};
       texts.forEach((t, i) => { words[t] = reply.results[i] || []; refine.done.add(t); });
       if (refine.done.size > 5000) refine.done.clear();
-      refine.send({ type: 'words-seed', words, final: true });
+      page.send({ type: 'words-seed', words, final: true });
     }
   } catch (e) {
     await chrome.storage.session.set({ wordsError: e.message || String(e) }).catch(() => {});
@@ -190,10 +226,7 @@ async function unreachable(name, origin) {
   const allowed = await chrome.permissions.contains({ origins: [origin] }).catch(() => true);
   return allowed ? `${name} can't be reached` : `Chrome wasn't allowed to reach ${name}: press Save next to its key in the popup`;
 }
-const jiten = createJiten({ settings: async () => {
-  const s = await wordSettings();
-  return { key: String(s.jitenKey || '').trim(), held: s.cardsHeld || s.cards !== 'jiten' };
-}, unreachable });
+const jiten = createJiten({ settings: async () => ({ key: String((await wordSettings()).jitenKey || '').trim() }), unreachable });
 const wanikani = createWaniKani({ settings: async () => ({ token: String((await wordSettings()).wanikaniToken || '').trim() }), unreachable });
 chrome.permissions.onAdded.addListener(() => void syncCards(true));
 
@@ -237,9 +270,9 @@ async function recolour() {
 
 /**
  * msg.type starts with "words-". `offscreen(msg)` sends to the offscreen document (made if
- * needed); `lang()` is the captions' language.
+ * needed); `lang()` is the captions' language; `tab` sent the message; `captured` has the captions.
  */
-export async function onWords(msg, { offscreen, lang }) {
+export async function onWords(msg, { offscreen, lang, tab, captured }) {
   try {
     const s = await wordSettings();
     switch (msg.type) {
@@ -265,7 +298,8 @@ export async function onWords(msg, { offscreen, lang }) {
       case 'words-parse': {
         if ((await lang()) !== 'ja') return { ok: false, error: 'not Japanese' };
         // jiten.moe gets only finished lines (stampWords): these calls come many times a sentence.
-        const mode = s.parse === 'jpdb' && onlineKey(s) ? 'jpdb' : 'offline';
+        const own = await settingsFor(tab);
+        const mode = own.parse === 'jpdb' && onlineKey(own) ? 'jpdb' : 'offline';
         const reply = await offscreen({ type: 'OFFSCREEN_WORDS_PARSE', texts: msg.texts, mode, key: String(s.jpdbKey || '').trim() });
         if (!reply?.ok) throw new Error(reply?.error || 'the word finder did not answer');
         await chrome.storage.session.remove('wordsError');
@@ -309,7 +343,7 @@ export async function onWords(msg, { offscreen, lang }) {
       case 'words-status': {
         const { wordsSync = null, wordsError = null } = await chrome.storage.session.get(['wordsSync', 'wordsError']);
         const engine = await offscreen({ type: 'OFFSCREEN_WORDS_STATUS' }, false).catch(() => null);
-        return { ok: true, sync: wordsSync, error: wordsError, engine: engine?.status || null };
+        return { ok: true, sync: wordsSync, error: wordsError, engine: engine?.status || null, isProtected: await copyProtected(captured) };
       }
       case 'words-jpdb-decks':
         return { ok: true, decks: await jpdb.decks() };

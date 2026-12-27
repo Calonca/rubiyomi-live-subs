@@ -38,9 +38,10 @@ shows a terminal command that does the same for one start of Chrome.
 
 The sound never does. The first start downloads the speech model from Hugging Face. Japanese
 subtitle lines, or words from them, are sent only if you choose jpdb.io or jiten.moe and agree in the
-popup. WaniKani gets your reviews, and Anki on your own computer the cards you add, if you choose them.
-Nothing is collected by us. [PRIVACY.md](PRIVACY.md) says exactly what goes where, what is
-stored and how to delete it.
+popup. Subtitles of videos with copy protection are not sent: the built-in dictionary finds their
+words. Only a word you grade, add or mark there is sent, with its line. WaniKani gets your reviews,
+and Anki on your own computer the cards you add, if you choose them. Nothing is collected by us.
+[PRIVACY.md](PRIVACY.md) says exactly what goes where, what is stored and how to delete it.
 
 ## Permissions
 
@@ -92,7 +93,9 @@ Expect more mistakes with music, noise, people talking at once, slang and names.
 - Look-ahead needs a site that loads sound early. Everything else, such as live streams, gets live
   subtitles.
 - Look-ahead stays off for videos with copy protection, also if their sound is not encrypted. They
-  get live subtitles. It stays off until the page is loaded again.
+  get live subtitles, and no online dictionary. This lasts until the page is loaded again. An
+  embedded player from another website that may be protected is treated as protected.
+  [PRIVACY.md](PRIVACY.md) names what is not noticed.
 - Live subtitles run a little behind the speech and correct themselves while a sentence is spoken.
 - Word cards, colours and the dictionary are for Japanese only, with English meanings.
 - The model can invent text on singing or noise. **Skip music** hides most of it, and
@@ -117,7 +120,7 @@ and how the model files are made.
 ```sh
 cargo test                                    # word finder
 python3 tool/test_menu.py                     # word card, Anki, popup
-python3 tool/test_services.py                 # jpdb.io, jiten.moe, WaniKani and the agreement, with stand-ins
+python3 tool/test_services.py                 # jpdb.io, jiten.moe, WaniKani, the agreement and copy protection, with stand-ins
 python3 tool/test_cache.py                    # subtitles when seeking
 python3 tool/test_ahead.py                    # look-ahead timing
 python3 tool/test_fullscreen.py               # full screen and the player's keys with subtitles on

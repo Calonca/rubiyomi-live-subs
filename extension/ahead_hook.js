@@ -187,8 +187,8 @@
     if (typeof ev.data.__rubiyomiTapOn === 'boolean') {
       const was = on;
       on = ev.data.__rubiyomiTapOn;
-      if (on && isProtected) post({ kind: 'protected' });
-      else if (on && !was) replay();
+      if (on) post({ kind: isProtected ? 'protected' : 'clear' });
+      if (on && !was && !isProtected) replay();
     }
   });
 })();

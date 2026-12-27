@@ -96,7 +96,7 @@ function apiError(status, body) {
   return `jiten.moe: ${text(json) || text(json?.title) || text(json?.detail) || text(json?.message) || 'the request failed'}`;
 }
 
-/** settings(): { key, held }, held while no words may be sent for their colours. unreachable(name, origin): what to say when a call fails. */
+/** settings(): { key }. unreachable(name, origin): what to say when a call fails. */
 export function createJiten({ settings, unreachable, storage = chrome.storage.local }) {
   let cards = null;
   let last = 0;
@@ -201,8 +201,9 @@ export function createJiten({ settings, unreachable, storage = chrome.storage.lo
   /**
    * Asks for the states of these words, those not asked for lately. All of them, not only the
    * synced cards: a blacklisted or never-forget word may not be a card the sync lists.
+   * `may` is asked right before sending.
    */
-  async function refresh(words) {
+  async function refresh(words, may) {
     const now = Date.now();
     const want = new Map();
     for (const w of words) {
@@ -215,7 +216,7 @@ export function createJiten({ settings, unreachable, storage = chrome.storage.lo
     if (!ids.length) return;
     for (let i = 0; i < ids.length; i += LOOKUP) {
       const chunk = ids.slice(i, i + LOOKUP);
-      const found = list((await call('reader/lookup-vocabulary', { words: chunk }, async () => !(await settings()).held))?.result);
+      const found = list((await call('reader/lookup-vocabulary', { words: chunk }, may))?.result);
       const map = await held();
       chunk.forEach(([id, index], j) => {
         asked.set(`${id}|${index}`, now);
