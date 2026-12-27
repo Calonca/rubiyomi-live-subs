@@ -1091,6 +1091,18 @@ export class WebGpuCohereEngine {
         };
     }
 
+    /**
+     * The language the model hears in the sound encoded last, as its language token. With the language left
+     * open the model does not write it into the text, but it does predict it: the token that it expects
+     * where the prompt has the language.
+     */
+    async detectLanguage(T_enc) {
+        this._preparePrefill(0, false, null, 0, 1);
+        const n = 5; // the prompt up to the language
+        const { outToks } = await this._decodeStep(n, T_enc, n, n - 1, 0xFFFF);
+        return outToks[0];
+    }
+
     get hasCtcHead() {
         return Boolean(this._ctc);
     }

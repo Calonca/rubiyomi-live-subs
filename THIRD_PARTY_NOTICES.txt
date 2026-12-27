@@ -3,6 +3,7 @@ THIRD-PARTY NOTICES OF RUBIYOMI LIVE SUBS
 Rubiyomi Live Subs itself is under the MIT licence (LICENSE). It contains, or
 downloads when first used, the works below. The Apache License 2.0 is in
 licences/Apache-2.0.txt (in the packaged extension: LICENSE-APACHE-2.0.txt).
+The website holds the speech engine and its small models too.
 Names and trademarks belong to their owners. None of them endorses this project.
 
 ==============================================================================
@@ -126,6 +127,42 @@ SIL Open Font License, Version 1.1 (https://openfontlicense.org)
 
 The two letters in extension/icons/ are outlines from this font. The font itself is
 not included.
+
+==============================================================================
+Zen Kaku Gothic New and Zen Old Mincho (fonts of the website)
+==============================================================================
+
+https://github.com/googlefonts/zen-kakugothic
+Copyright 2022 The Zen Kaku Gothic Project Authors
+https://github.com/googlefonts/zen-oldmincho
+Copyright 2021 The Zen Old Mincho Project Authors
+SIL Open Font License, Version 1.1, in licences/OFL-1.1.txt
+
+Changes: cut down to the letters of the page and compressed (tool/site_fonts.sh).
+Only in site/fonts/, not in the packaged extension.
+
+==============================================================================
+Anki logo (on the website)
+==============================================================================
+
+https://apps.ankiweb.net
+Copyright Anki Software, LLC
+
+site/anki.svg is the logo, unmodified. It is used only to refer to Anki, with a
+link to https://apps.ankiweb.net, under the limited alternative licence for the
+logo in https://github.com/ankitects/anki/blob/main/LICENSE. The website and the
+extension are not made or approved by the Anki project.
+
+==============================================================================
+Octicons (GitHub mark on the website)
+==============================================================================
+
+https://github.com/primer/octicons
+MIT License, Copyright (c) 2026 GitHub Inc.
+
+The mark in site/index.html, without changes. The text of the MIT License is the
+one above, under pyannote segmentation-3.0. The GitHub mark is a trademark of
+GitHub, Inc., and links to this project on GitHub.
 
 ==============================================================================
 JMdict (Japanese-English dictionary)
