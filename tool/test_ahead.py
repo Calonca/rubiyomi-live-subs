@@ -133,7 +133,8 @@ def make_media():
         'file.webm': audio[:4] + video[:4] + ['-map', '0:a', '-map', '1:v', '-c:a', 'libopus', '-c:v', 'libvpx', '-b:v', '100k', '-f', 'webm'],
         'mp4_v': video + ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-g', '30', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4'],
     }
-    files['mp4_e'] = files['mp4_v'][:-2] + ['-encryption_scheme', 'cenc-aes-ctr', '-encryption_key', KEY, '-encryption_kid', KEY_ID, '-f', 'mp4']
+    # In one fragment: ffmpeg 8.0 writes the first one's encryption table into all, and Chrome refuses the video.
+    files['mp4_e'] = files['mp4_v'][:-2] + ['-movflags', 'empty_moov+default_base_moof', '-frag_duration', f'{DUR}000000', '-encryption_scheme', 'cenc-aes-ctr', '-encryption_key', KEY, '-encryption_kid', KEY_ID, '-f', 'mp4']
     out = {}
     for name, args in files.items():
         path = os.path.join(d, name)
@@ -425,13 +426,17 @@ def run_format(b, base, ext_id, fmt, late, mode=''):
     send({'type': 'AHEAD_UPDATE', 'lines': [{'text': f'ahead line {i}', 's': l['s'], 'e': l['e']} for i, l in enumerate(lines)],
           'from': updates[-1]['from'], 'heardTo': updates[-1]['heardTo']})
     start = lines[1]['s']
-    pev(f"document.getElementById('v').currentTime = {start - 1.0}; document.getElementById('v').play()")
+    # The page itself notes when the line appears: asking from here takes up to 0.2 s longer.
+    pev(f"""(() => {{ const v = document.getElementById('v');
+        new MutationObserver((_, o) => {{ if ({LINES_JS}.join() === 'ahead line 1') {{ window.shownAt = v.currentTime; o.disconnect(); }} }})
+          .observe(document.getElementById('cohere-live-sub-host').shadowRoot, {{ childList: true, subtree: true, characterData: true, attributes: true }});
+        v.currentTime = {start - 1.0}; v.play(); }})()""")
     st = wait(lambda: (lambda t: t if t and t.endswith(' s ready ahead') else None)(pev(STATUS_JS)), 'the Ahead status')
     assert pev(LABEL_JS) == 'Look-ahead', pev(LABEL_JS)
     shown = wait(lambda: (lambda ls: ls if ls == ['ahead line 1'] else None)(pev(LINES_JS)), 'the synced line')
-    at = pev("document.getElementById('v').currentTime")
+    at = pev('window.shownAt')
     print('status:', st, '| on screen:', shown, 'at', round(at, 2), '(line starts', round(start, 2), ', shown 0.1 s early)')
-    assert start - 0.1 - 0.05 <= at <= start - 0.1 + 0.3, at
+    assert start - 0.1 - 0.05 <= at <= start - 0.1 + 0.2, at
     data = b.call('Page.captureScreenshot', {'format': 'png'}, session_id=page)['data']
     with open(os.path.join(OUT, f'ahead-{fmt}.png'), 'wb') as f:
         f.write(base64.b64decode(data))
