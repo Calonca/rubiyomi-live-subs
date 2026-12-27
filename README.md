@@ -99,7 +99,10 @@ Expect more mistakes with music, noise, people talking at once, slang and names.
   embedded player from another website that may be protected is treated as protected.
   [PRIVACY.md](PRIVACY.md) names what is not noticed.
 - Live subtitles run a little behind the speech and correct themselves while a sentence is spoken.
-- Word cards, colours and the dictionary are for Japanese only, with English meanings.
+- Word cards, colours and the dictionary are for Japanese only, with English meanings. On
+  **Automatic**, every line is judged by its own text: a line with kana is Japanese.
+- With Chrome's own Live Caption on as well, its text jumps, because it hears the sound twice. **Use
+  with Chrome's Live Caption** in the settings stops that; the sound then comes slightly later.
 - The model can invent text on singing or noise. **Skip music** hides most of it, and
   sometimes a real short line too.
 - Only the tab you started is heard, one at a time. Tested mainly with Japanese, in Chrome on Linux
@@ -137,6 +140,7 @@ python3 tool/test_gguf.py                     # download of the model (needs its
 python3 tool/test_site.py                     # website without a graphics card
 node tool/test_ahead_queue.mjs                # look-ahead loses no sound (no browser)
 node tool/test_skipped.mjs                    # look-ahead skips and cuts no sentence (no browser)
+node tool/test_switch.mjs                     # look-ahead writes every language it hears (no browser)
 python3 tool/fleurs.py                        # downloads FLEURS into ~/.cache (450 MB)
 python3 tool/measure.py run && python3 tool/measure.py show
 ```

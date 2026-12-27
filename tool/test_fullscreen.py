@@ -155,7 +155,7 @@ class Bench:
         assert self.captured()
 
     def show(self):
-        self.ext(f"chrome.scripting.executeScript({{ target: {{ tabId: {self.tab} }}, files: ['words_ui.js', 'content.js'] }}).then(() => chrome.tabs.sendMessage({self.tab}, {{ type: 'OVERLAY_SHOW', state: 'running' }})).then(() => 1)")
+        self.ext(f"chrome.scripting.executeScript({{ target: {{ tabId: {self.tab} }}, files: ['japanese.js', 'words_ui.js', 'content.js'] }}).then(() => chrome.tabs.sendMessage({self.tab}, {{ type: 'OVERLAY_SHOW', state: 'running' }})).then(() => 1)")
         self.line()
 
     def captured(self):

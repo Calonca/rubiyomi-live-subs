@@ -5,10 +5,12 @@
 import { DEFAULT_CONFIG, LANGUAGES, STABILITY_STOPS, normalizeConfig, probeWebGpu, stabilityKnobs } from './engine_bridge.js';
 import { DEFAULT_MODEL_BASE_URL, DEFAULT_MODEL_ID, LOCAL_DEV_BASE_URL, MODELS, ModelCache } from './model_cache.js';
 import { explain } from './problems.js';
+import './japanese.js';
 
 const $ = (id) => document.getElementById(id);
+const { sure: isJapanese } = globalThis.__rubiyomiJapanese;
 const IMPORTING = new URLSearchParams(location.search).get('action') === 'import';
-const SWITCHES = ['spkChange', 'musicFilter', 'cleanMode'];
+const SWITCHES = ['spkChange', 'musicFilter', 'cleanMode', 'liveCaption'];
 const cache = new ModelCache();
 
 let config = normalizeConfig(DEFAULT_CONFIG);
@@ -115,7 +117,7 @@ async function showLine() {
   }
   const line = page;
   p.className = '';
-  p.lang = config.lang === 'auto' ? '' : config.lang;
+  p.lang = config.lang !== 'auto' ? config.lang : isJapanese(line.parts.map(([text]) => text).join(''), 'auto') ? 'ja' : '';
   p.replaceChildren(...line.parts.map(([text, word]) => {
     const span = document.createElement('span');
     span.textContent = text;

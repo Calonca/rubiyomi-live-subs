@@ -32,6 +32,7 @@ jobs:
       - run: cargo test --locked
       - run: node tool/test_ahead_queue.mjs
       - run: node tool/test_skipped.mjs
+      - run: node tool/test_switch.mjs
 
   browser:
     needs: build

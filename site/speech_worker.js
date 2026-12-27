@@ -175,7 +175,7 @@ function transcribe(pcm) {
       const lang = heardLanguage();
       pieces.set(
         piece,
-        lines.map((l) => ({ a: l.s, b: l.e, text: l.text, lang })),
+        lines.map((l) => ({ a: l.s, b: l.e, text: l.text, lang: l.lang || lang })),
       );
       const finished = !draft && heardTo > seconds - 0.01;
       post('lines', {

@@ -10,7 +10,9 @@
  *
  * Audio is transcribed in whole pieces of 10 to 20 s cut at quiet spots, never at speaker
  * changes or pauses: those only split the text into lines. While a piece is still filling up
- * its lines so far are sent as a draft, replaced when more of it has been heard.
+ * its lines so far are sent as a draft, replaced when more of it has been heard. The model writes
+ * only one language of a piece. On "Automatic", a stretch of it that has voice and no text is heard
+ * once more on its own, and its text is kept if it is in another language.
  */
 
 const OUT_RATE = 16000;
@@ -29,6 +31,10 @@ const CONTEXT_S = 5;                // kept before a seek target, so its first l
 const VOICE_WIN = 10 * OUT_RATE;    // the speaker-change detector hears 10 s at a time and is not
                                     // trusted in the outer 1.5 s of each window
 const VOICE_RIM = 1.5 * OUT_RATE;
+const OTHER_MIN = 2 * OUT_RATE;     // a stretch without text this long can hold another language ...
+const OTHER_VOICE = 0.99;           // ... if the voice detector is this sure (a crowd mostly stays under it)
+const OTHER_TOKENS = 5;             // and this much is said (music gives 1 to 4)
+const ASIAN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 const LIVE_FIRST_MS = 150;          // longest look-ahead waits for the live session per GPU step
 const GAP_S = 0.08;              // a jump bigger than this starts a new stream
 const MAX_QUEUED_S = 120;         // decoded audio waiting; more stays encoded, which takes little memory
@@ -298,6 +304,8 @@ export class AheadStream {
       if (gone()) return;
       segs = await this._recognize(all.subarray(0, cut), st.samples, gone);
       if (gone()) return;
+      if (this._side.config?.lang === 'auto') segs = await this._otherLanguages(all.subarray(0, cut), st.samples, segs, gone);
+      if (gone()) return;
     }
     this._draftSegs = segs;
     const base = st.samples / OUT_RATE;
@@ -312,7 +320,7 @@ export class AheadStream {
         lines = lines.slice(0, held);
       }
     }
-    lines = lines.map((g) => ({ text: g.text, s: this._mediaAt(g.start), e: this._mediaAt(g.end) }));
+    lines = lines.map((g) => ({ text: g.text, s: this._mediaAt(g.start), e: this._mediaAt(g.end), lang: g.language }));
     st.heardTo = Math.max(st.heardTo, this._mediaAt(heard));
     this._onUpdate({ lines, from: st.media0, heardTo: st.heardTo, piece: `${this._runId}-${this._pieceId}`, pieceFrom: this._mediaAt(base), draft });
     if (draft) {
@@ -360,11 +368,35 @@ export class AheadStream {
   async _recognize(pcm, start, gone) {
     const at = start - this._stream.samples;
     const cuts = this._voices.cuts.map((c) => c - at).filter((c) => c > 0 && c < pcm.length);
-    const r = await this._side.transcribePiece(pcm, start, cuts);
-    if (gone() || pcm.length < 8 * OUT_RATE || r.tokens < 30 + (12 * pcm.length) / OUT_RATE) return r.segments;
+    const r = await this._side.transcribePiece(pcm, start, cuts, { language: this._side.config?.lang === 'auto' });
+    if (gone() || pcm.length < 8 * OUT_RATE || r.tokens < 30 + (12 * pcm.length) / OUT_RATE) return r.segments.map((g) => ({ ...g, language: r.language }));
     const mid = quietest(pcm, Math.floor(pcm.length / 2) - 2 * OUT_RATE, Math.floor(pcm.length / 2) + 2 * OUT_RATE);
     const a = await this._recognize(pcm.subarray(0, mid), start, gone);
     return gone() ? a : [...a, ...await this._recognize(pcm.subarray(mid), start + mid, gone)];
+  }
+
+  // The lines with what the model left out in another language, see the top. Silence costs
+  // nothing: the voice detector stops it before the GPU.
+  async _otherLanguages(pcm, start, segs, gone) {
+    const lines = segs.filter((g) => g.text);
+    if (!lines.length) return segs;
+    const out = [];
+    let before = null;
+    let at = start;
+    for (const g of [...lines, { start: (start + pcm.length) / OUT_RATE }]) {
+      const to = Math.round(g.start * OUT_RATE);
+      if (to - at >= OTHER_MIN) {
+        const r = await this._side.transcribePiece(pcm.subarray(at - start, to - start), at, [], { minVoice: OTHER_VOICE, language: true });
+        if (gone()) return segs;
+        // The language heard in a piece can be the one that was left out: the letters tell, too.
+        const beside = before || g;
+        const other = r.language && (r.language !== beside.language || ASIAN.test(r.segments[0]?.text) !== ASIAN.test(beside.text));
+        if (other && r.tokens >= OTHER_TOKENS && r.tokens < 30 + (12 * (to - at)) / OUT_RATE) out.push(...r.segments.map((x) => ({ ...x, language: r.language })));
+      }
+      if (g.text) out.push((before = g));
+      at = Math.max(at, Math.round((g.end || 0) * OUT_RATE));
+    }
+    return out;
   }
 
   _newStream(t) {

@@ -16,15 +16,24 @@ import { DEFAULT_MODEL_ID } from './model_cache.js';
 import { explain } from './problems.js';
 import { onWords, stampWords, wordSettings } from './words/service.js';
 
+const spokenLang = async () => (await loadConfig()).lang;
+
 // Caption messages with words get their card states before they go to the page, in order.
 let captionChain = Promise.resolve();
+// Whether the subtitles since the last start had Japanese lines. Kept for the next start.
+const HEARD_KEY = 'heardJapanese';
+let heardJapanese = false;
 function sendCaption(tabId, msg) {
+  if (msg.words && !heardJapanese) {
+    heardJapanese = true;
+    chrome.storage.local.set({ [HEARD_KEY]: true }).catch(() => {});
+  }
   if (!msg.words) {
     captionChain = captionChain.then(() => sendToTabSafe(tabId, msg));
     return;
   }
   captionChain = captionChain
-    .then(() => stampWords(msg, { offscreen: toOffscreen, tab: tabId, send: (m) => sendToTabSafe(tabId, m) }))
+    .then(() => stampWords(msg, { offscreen: toOffscreen, lang: spokenLang, tab: tabId, send: (m) => sendToTabSafe(tabId, m) }))
     .then((m) => sendToTabSafe(tabId, m), () => sendToTabSafe(tabId, msg));
 }
 
@@ -182,7 +191,7 @@ async function injectOverlayIntoTab(tabId) {
   }
   await chrome.scripting.executeScript({
     target: { tabId },
-    files: ['words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'],
+    files: ['japanese.js', 'words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'],
   });
   // Look-ahead: copy what the site's player buffers ahead (MSE), in the page's own world.
   try {
@@ -259,6 +268,7 @@ async function handleStartCapture(msg) {
   }
 
   const config = msg.config ? await saveConfig(msg.config) : await loadConfig();
+  const before = (await chrome.storage.local.get(HEARD_KEY).catch(() => ({})))[HEARD_KEY];
 
   let streamId;
   try {
@@ -310,10 +320,15 @@ async function handleStartCapture(msg) {
     return { ok: false, error: liveState.error };
   }
 
+  if (before) await chrome.storage.local.remove(HEARD_KEY).catch(() => {});
+  heardJapanese = false;
+
   // Japanese subtitles get their words: the dictionaries are unpacked and loaded now, ahead
   // of the first line.
   // (With jpdb.io or jiten.moe too: lines are drawn with the offline words first.)
-  if (config.lang === 'ja') {
+  // On "Automatic" only if the subtitles before had Japanese lines; otherwise the first Japanese
+  // line does it (offscreen.js).
+  if (config.lang === 'ja' || (config.lang === 'auto' && before)) {
     chrome.runtime.sendMessage({ type: 'OFFSCREEN_WORDS_WARM' }).catch(() => {});
   }
 
@@ -430,7 +445,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type.startsWith('OFFSCREEN_')) return false;
 
   if (msg.type.startsWith('words-')) {
-    onWords(msg, { offscreen: toOffscreen, lang: async () => (await loadConfig()).lang, tab: _sender?.tab?.id, captured: liveState.activeTabId })
+    onWords(msg, { offscreen: toOffscreen, lang: spokenLang, tab: _sender?.tab?.id, captured: liveState.activeTabId })
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
     return true;

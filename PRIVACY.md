@@ -11,7 +11,7 @@ advertising and no server of ours. The extension listens to a tab only after you
 - **The sound.** Your own graphics card turns it into text. It is never recorded or sent.
 - **The subtitles**, unless you choose one of the online services below. They are kept in the
   memory of the page, and are gone when you close or reload it. Subtitles in other languages than
-  Japanese are never sent anywhere.
+  Japanese are never sent anywhere. On **Automatic**, only a line with kana counts as Japanese here.
 - **What you watch.** The popup shows the site and the title of the tab, and does not keep them. The
   extension sends neither the title nor the address of a page.
 
@@ -73,7 +73,7 @@ All of it is in your Chrome profile on this computer. It is not copied to your o
 |---|---|
 | The speech file | Settings, Speech model, **Remove** |
 | Access keys and the cards read with them | Words and flashcards, **Remove** next to the key |
-| Your settings, the size and position of the subtitles, the names and states of your Anki cards, and the unpacked dictionary | Remove the extension from Chrome |
+| Your settings, whether the last subtitles had Japanese lines, the size and position of the subtitles, the names and states of your Anki cards, and the unpacked dictionary | Remove the extension from Chrome |
 
 Removing the extension deletes everything it stored. Access keys are stored without encryption, and
 each is sent only to its own service, over an encrypted connection. The Anki key goes to the address you

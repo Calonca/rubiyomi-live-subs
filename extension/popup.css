@@ -118,7 +118,7 @@ select, input { height: 40px; min-width: 0; padding: 0 8px; border-radius: 8px; 
 
 /* The words screen. */
 [data-screen="words"] #words { display: block; }
-body:not([data-lang="ja"]) .only-ja { display: none; }
+body:not([data-lang="ja"], [data-lang="auto"]) .only-ja { display: none; }
 #words .pane { padding: 0 16px 16px; }
 #words .pane.inner { padding: 0; }
 .mid { height: 44px; width: 100%; flex: none; line-height: 1.3; }

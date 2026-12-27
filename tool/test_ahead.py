@@ -284,7 +284,7 @@ class open_page:
         # As background.js does on Start.
         b, page = self.b, self.page
         self.tab = self.ev(f"chrome.tabs.query({{}}).then(ts => ts.filter(t => (t.url || t.pendingUrl) === {json.dumps(self.url)}).pop().id)")
-        self.ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {self.tab} }}, files: ['words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'] }}).then(() => true)")
+        self.ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {self.tab} }}, files: ['japanese.js', 'words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'] }}).then(() => true)")
         b.call('Runtime.enable', session_id=page)
         self.ctx = wait(lambda: next((e['params']['context']['id'] for e in reversed(b.events)
                                       if e.get('method') == 'Runtime.executionContextCreated' and e.get('sessionId') == page
