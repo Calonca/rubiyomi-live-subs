@@ -710,8 +710,8 @@
           return false;
         case 'AHEAD_UPDATE':
           // Words found on the way (offscreen.js), so the line is in colour when it is due.
-          if (msg.words) window.__rubiyomiWords?.seed(msg.words, { final: true });
-          window.__rubiyomiSubs?.aheadUpdate(msg);
+          // Not for a video with copy protection (subs_cache.js).
+          if (window.__rubiyomiSubs?.aheadUpdate(msg) && msg.words) window.__rubiyomiWords?.seed(msg.words, { final: true });
           return false;
         case 'OVERLAY_HIDE':
           window.__rubiyomiSubs?.stop();

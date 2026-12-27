@@ -641,6 +641,7 @@
   window.__rubiyomiWords = {
     setLine,
     seed,
+    reset,
     /** Listens for clicks on the words inside `root` (the captions' shadow root). */
     attach(root) {
       root.addEventListener('click', onWordClick);
