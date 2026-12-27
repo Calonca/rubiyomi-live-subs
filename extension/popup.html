@@ -10,7 +10,7 @@
     <header>
       <img src="icons/logo.svg" alt="" width="32" height="32">
       <h1>Live Subs</h1>
-      <span class="live" data-when="running"><i></i>Live</span>
+      <span class="live" data-when="running" id="label" hidden><i></i><span></span></span>
       <button type="button" class="icon" id="toSettings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     </header>
 
@@ -32,7 +32,21 @@
 
     <section class="pane" data-when="running">
       <div class="line"><p id="lineNow"></p></div>
+      <p class="small" id="noAhead" hidden>Copy-protected video: look-ahead is off.</p>
       <button type="button" class="big plain stop" id="stopBtn">Stop subtitles</button>
+    </section>
+
+    <section class="pane" data-when="elsewhere">
+      <div>
+        <p class="lead">Listening in another tab</p>
+        <p class="small" id="otherSite"></p>
+        <p class="small" id="otherTitle"></p>
+      </div>
+      <button type="button" class="big" id="moveBtn">Start subtitles here</button>
+      <div class="pair">
+        <button type="button" class="mid" id="goBtn">Go to that tab</button>
+        <button type="button" class="mid stop">Stop subtitles</button>
+      </div>
     </section>
 
     <section class="pane" data-when="downloading">

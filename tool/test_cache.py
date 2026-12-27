@@ -219,12 +219,25 @@ def main():
         st = wait(lambda: (lambda t: t if t and t.endswith(' s ready ahead') else None)(pev(status_js)), 'the Ahead status')
         print('look-ahead status:', st, '| on screen:', wait(lambda: (lambda ls: ls if ls and ls[-1] == '先の行' else None)(pev(lines_js)), 'the line from ahead'))
         assert 17 <= int(st.split()[0]) <= 20, st
+        label = lambda: pev("(() => { const r = document.getElementById('cohere-live-sub-host').shadowRoot; return [r.querySelector('.cls-status-text').textContent, r.querySelector('.cls-root').dataset.source]; })()")  # noqa: E731
+        assert label() == ['Look-ahead', 'ahead'], label()
+        # A source that comes and goes within a second does not change the word.
+        pev("""(() => { const e = document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-status-text');
+            window.said = []; new MutationObserver(() => window.said.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true }); return true; })()""")
+        for _ in range(4):
+            iev('window.__rubiyomiSubs.aheadStop(); true')
+            time.sleep(0.5)
+            iev("window.__rubiyomiSubs.aheadStart('test'); true")
+            time.sleep(0.3)
+        assert pev('window.said') == [] and label()[0] == 'Look-ahead', pev('window.said')
         iev('window.__rubiyomiSubs.aheadStop(); true')
         st = wait(lambda: (lambda t: t if t == 'Ready' else None)(pev(status_js)), 'Ready')
         print('without look-ahead:', st)
+        assert label() == ['Cached', 'cache'], label()
         pev("document.getElementById('v').currentTime = 10")
         st = wait(lambda: 'live' if pev(status_js) == '' or pev(status_js).endswith('behind the sound') else None, 'live')
         print('unheard part:', st)
+        assert label() == ['Live', 'live'] and pev('window.said') == ['Cached', 'Live'], (label(), pev('window.said'))
 
         # Another video in the same player, on the same page: a new store and a reset.
         n = len(ctl())

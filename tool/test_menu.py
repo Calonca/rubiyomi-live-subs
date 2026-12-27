@@ -5,7 +5,8 @@ tab as the engine sends them. A stand-in AnkiConnect answers for Anki.
 
 Checks: the bundled dictionary unpacks and loads in the offscreen document; the words of the
 captions are found offline and coloured by their Anki state; a click opens the word card; its
-options face grades the card in Anki; English captions stay plain text.
+options face grades the card in Anki; English captions stay plain text; the popup says where the
+subtitles come from, and in which tab, also after that tab went to another page or site.
 
     python3 tool/test_menu.py [screenshot-dir]
 """
@@ -21,6 +22,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from headless import HeadlessChrome  # noqa: E402
+import test_fullscreen  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXT_DIR = os.path.join(ROOT, 'extension')
@@ -124,6 +126,129 @@ FLAG_JS = """(() => {
   const r = e.getBoundingClientRect(), s = e.querySelector('select') || all(e.shadowRoot || e).find((x) => x.tagName === 'SELECT');
   return { title: (e.shadowRoot || e).querySelector('h2, h3')?.textContent.trim(), choices: s ? [...s.options].map((o) => o.textContent.trim()) : [], top: Math.round(r.top), seen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight };
 })()"""
+
+
+def tabs_and_sites():
+    """The popup, opened as a click on the icon does, in the tab with the subtitles and in another.
+    The sites are names for this computer that the extension has no access to beforehand."""
+    base = 'http://www.one.test:' + test_fullscreen.serve().rsplit(':', 1)[1]
+    other = base.replace('www.one', 'two')
+    chrome = HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging', '--window-size=1280,800', '--host-resolver-rules=MAP *.test 127.0.0.1'])
+    try:
+        t = test_fullscreen.Bench(chrome, base, EXT_DIR)
+        b = t.b
+        t.open()
+        t.start()
+        t.ext("chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'test' }).then(() => true)")
+        off = t.attach(lambda x: x['url'].endswith('/offscreen.html') and x['targetId'] != t.holder)
+        ask = lambda m: b.evaluate(f'chrome.runtime.sendMessage({json.dumps(m)})', session_id=off)  # noqa: E731
+        first, first_target = t.tab, t.target
+        send = lambda m: t.ext(f'chrome.tabs.sendMessage({first}, {json.dumps(m)}).then(() => 1, () => 1)')  # noqa: E731
+        badge = lambda tab: t.ext(f'chrome.action.getBadgeText({{ tabId: {tab} }})')  # noqa: E731
+        # The state that a start with the speech engine leaves.
+        t.ext(f"chrome.storage.session.set({{ asrLiveSession: {{ state: 'running', activeTabId: {first} }} }}).then(() => 1)")
+        ask({'type': 'GET_STATE'})
+        b.evaluate("void chrome.runtime.sendMessage({ type: 'STATUS_UPDATE', state: 'running' }).catch(() => {})", session_id=off)
+        wait(lambda: badge(first) == 'ON', 'the mark on the icon')
+
+        def open_popup(target):
+            page = next(x for x in t.targets() if x['targetId'] == target)
+            tab = next(x for x in t.targets() if x['type'] == 'tab' and x['url'] == page['url'])
+            b.call('Extensions.triggerAction', {'id': t.id, 'targetId': tab['targetId']})
+            t.popup = wait(lambda: next((x for x in t.targets() if x['type'] == 'page' and f'{t.id}/popup.html' in x['url']), None), 'the popup')['targetId']
+            s = b.call('Target.attachToTarget', {'targetId': t.popup, 'flatten': True})['sessionId']
+            wait(lambda: b.evaluate("!!document.body?.dataset.home", session_id=s), 'the first screen')
+            return s
+
+        def close_popup():
+            b.call('Target.closeTarget', {'targetId': t.popup})
+            wait(lambda: not any(f'{t.id}/popup.html' in x['url'] for x in t.targets()), 'the popup to close')
+
+        def seen(s):
+            """What the popup shows: its screen, the word in the header, the texts."""
+            return b.evaluate("""(() => { const e = (i) => document.getElementById(i), shown = (x) => (x.checkVisibility() ? x.innerText : null);
+                return { home: document.body.dataset.home, label: shown(e('label')), line: shown(e('lineNow')), site: shown(e('otherSite')), title: shown(e('otherTitle')),
+                  delay: !e('delay').hidden, buttons: [...document.querySelectorAll('#home .pane button')].filter((x) => x.checkVisibility()).map((x) => x.textContent) }; })()""", session_id=s)
+
+        def popup_is(s, what, **want):
+            return wait(lambda: (lambda g: g if all(g[k] == v for k, v in want.items()) else None)(seen(s)), f'{what}: {want}, not {seen(s)}', 8)
+
+        def shot(s, name):
+            with open(os.path.join(OUT, name), 'wb') as f:
+                f.write(base64.b64decode(b.call('Page.captureScreenshot', {'format': 'png'}, session_id=s)['data']))
+
+        # In the tab with the subtitles: the popup says what the bar says.
+        t.page("document.title = 'First page'")
+        t.ext(f"chrome.scripting.executeScript({{ target: {{ tabId: {first} }}, files: ['subs_cache.js'] }}).then(() => 1)")
+        s = open_popup(first_target)
+        send({'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': LINE_2, 'latencyMs': 180})
+        b.evaluate("void chrome.runtime.sendMessage({ type: 'SUBTITLE_UPDATE', tabId: -1, latencyMs: 180 }).catch(() => {})", session_id=off)
+        popup_is(s, 'live', home='running', label='Live', line=LINE_2, delay=True)
+        shot(s, 'popup-live.png')
+        t.page("document.getElementById('v').currentTime = 0")
+        ahead = {'type': 'AHEAD_UPDATE', 'from': 0, 'heardTo': 40, 'lines': [{'text': LINE_1[:12], 's': 0, 'e': 39}]}
+        wait(lambda: send(ahead) and seen(s)['label'] == 'Look-ahead', 'the word for look-ahead')
+        popup_is(s, 'look-ahead', home='running', label='Look-ahead', line=LINE_1[:12], delay=False)
+        shot(s, 'popup-look-ahead.png')
+        t.page("document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-root').classList.remove('cls-quiet')")
+        time.sleep(0.3)
+        shot(t.tab_session, 'bar-look-ahead.png')
+        assert b.evaluate("document.getElementById('noAhead').checkVisibility()", session_id=s) is False
+        # The first sign of copy protection, as ahead_hook.js reports it.
+        t.ext(f"chrome.scripting.executeScript({{ target: {{ tabId: {first} }}, files: ['ahead_tap.js'] }}).then(() => 1)")
+        t.page("window.postMessage({ __rubiyomiTap: { kind: 'protected' } }, '*')")
+        popup_is(s, 'copy protection', home='running', label='Live')
+        assert b.evaluate("document.getElementById('noAhead').checkVisibility() && document.getElementById('noAhead').innerText", session_id=s) == 'Copy-protected video: look-ahead is off.'
+        shot(s, 'popup-protected.png')
+        close_popup()
+
+        # In another tab.
+        t.base = other
+        t.open()
+        second, second_target = t.tab, t.target
+        t.page("document.title = 'Second page'")
+        s = open_popup(second_target)
+        popup_is(s, 'another tab', home='elsewhere', label=None, line=None, site='one.test', title='First page', delay=False,
+                 buttons=['Start subtitles here', 'Go to that tab', 'Stop subtitles'])
+        assert badge(second) == '' and badge(first) == 'ON'
+        shot(s, 'popup-other-tab.png')
+
+        # That tab goes to another page of its site, then to a site Chrome says nothing about.
+        fs = b.call('Target.attachToTarget', {'targetId': first_target, 'flatten': True})['sessionId']
+        b.call('Page.navigate', {'url': base + '/next'}, session_id=fs)
+        popup_is(s, 'another page of the site', site='one.test', title='Full screen test')
+        wait(lambda: badge(first) == 'ON', 'the mark after another page')
+        wait(lambda: b.evaluate("!!document.getElementById('cohere-live-sub-host')", session_id=fs), 'the subtitles on the next page')
+        b.call('Page.navigate', {'url': other.replace('two', 'three') + '/'}, session_id=fs)
+        popup_is(s, 'another site', home='elsewhere', site='', title='')
+        wait(lambda: badge(first) == 'ON', 'the mark after another site')
+        assert t.ext("chrome.tabCapture.getCapturedTabs().then((l) => l.some((x) => x.status === 'active'))"), 'the capture goes on'
+        shot(s, 'popup-other-tab-unknown.png')
+
+        # "Go to that tab". The popup opened there brings the subtitles back on the page.
+        b.evaluate("setTimeout(() => document.getElementById('goBtn').click()), 0", session_id=s)
+        wait(lambda: t.ext(f'chrome.tabs.get({first}).then((x) => x.active)'), 'the tab with the subtitles in front')
+        wait(lambda: not any(f'{t.id}/popup.html' in x['url'] for x in t.targets()), 'the popup to close itself')
+        there = "!!document.getElementById('cohere-live-sub-host')"
+        assert not b.evaluate(there, session_id=fs), 'no access, no subtitles on the page'
+        s = open_popup(first_target)
+        popup_is(s, 'the new site', home='running', label='Live')
+        assert b.evaluate(there, session_id=fs)
+        close_popup()
+
+        # "Start subtitles here" moves them. (Without a graphics card the engine then gives up.)
+        t.ext(f'chrome.tabs.update({second}, {{ active: true }}).then(() => 1)')
+        s = open_popup(second_target)
+        popup_is(s, 'the second tab again', home='elsewhere', site='three.test')
+        b.evaluate("document.getElementById('moveBtn').click()", session_id=s)
+        wait(lambda: badge(first) == '' and badge(second) != '', 'the mark to move')
+        assert ask({'type': 'GET_STATE'})['activeTabId'] == second
+        assert b.evaluate("document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-root').classList.contains('cls-hidden')", session_id=fs)
+        ask({'type': 'STOP_CAPTURE'})
+        wait(lambda: badge(second) == '', 'no mark after the stop')
+        print('the popup in the tab with the subtitles, in another one, and after other pages and sites')
+    finally:
+        chrome.close()
 
 
 def main():
@@ -310,9 +435,10 @@ def main():
         with open(os.path.join(OUT, 'popup.png'), 'wb') as f:
             f.write(base64.b64decode(data))
         print('screenshot', os.path.join(OUT, 'popup.png'))
-        print('ALL CHECKS PASSED')
     finally:
         chrome.close()
+    tabs_and_sites()
+    print('ALL CHECKS PASSED')
 
 
 if __name__ == '__main__':

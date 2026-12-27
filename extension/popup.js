@@ -48,7 +48,7 @@ function problem() {
 function home() {
   if (downloading()) return 'downloading';
   if (['starting', 'loading', 'downloading'].includes(state.state)) return 'starting';
-  if (state.state === 'running') return 'running';
+  if (state.state === 'running') return state.currentTab?.id === state.activeTabId ? 'running' : 'elsewhere';
   const p = problem();
   if (!p) return 'ready';
   return p.gpu && (navigator.userAgentData?.platform ?? navigator.platform).startsWith('Linux') ? 'linux' : 'problem';
@@ -72,7 +72,15 @@ function render() {
     $('downloadSize').textContent = `${mb(bytesLoaded)} of ${mb(bytesTotal)} MB`;
     $('downloadSpeed').textContent = mbPerSec > 0 ? `${Math.max(1, Math.round(mbPerSec * 1.048576))} MB/s` : '';
   }
-  $('delay').hidden = now !== 'running' || state.lastLatencyMs == null;
+  if (now === 'elsewhere') {
+    $('otherSite').textContent = state.captured?.site || '';
+    $('otherTitle').textContent = state.captured?.title || '';
+    $('moveBtn').hidden = !state.currentTab || state.currentTab.restricted;
+  }
+  $('label').hidden = !page?.label;
+  $('label').lastElementChild.textContent = page?.label || '';
+  $('noAhead').hidden = !page?.isProtected;
+  $('delay').hidden = now !== 'running' || page?.label !== 'Live' || state.lastLatencyMs == null;
   $('delay').textContent = `Delay of live subtitles: ${Math.round(state.lastLatencyMs)} ms`;
 }
 
@@ -82,19 +90,30 @@ function bar(el, done, all) {
   el.firstElementChild.style.width = `${all ? Math.min(100, (done / all) * 100) : 0}%`;
 }
 
-// The subtitle on the page, asked from its tab: with look-ahead only the page knows which line
-// is due.
+// The subtitle on the page and what its bar says, asked from its tab: with look-ahead only the
+// page knows which line is due.
+let page = null;
+let silent = 0; // times the page has not answered
 async function showLine() {
-  if (document.body.dataset.home !== 'running' || document.body.dataset.screen !== 'home') return;
-  const line = await chrome.tabs.sendMessage(state.activeTabId, { type: 'OVERLAY_LINE' }).catch(() => null);
+  const now = document.body.dataset.home;
+  if (now !== 'running') {
+    page = null;
+    return;
+  }
+  page = await chrome.tabs.sendMessage(state.activeTabId, { type: 'OVERLAY_LINE' }).catch(() => null);
+  render();
+  silent = page ? 0 : silent + 1;
   const p = $('lineNow');
-  if (!line?.parts?.length) {
+  if (!page?.parts?.length) {
+    // A page that has just loaded gets its subtitles in a moment (background.js).
+    if (silent >= 4) p.replaceChildren();
     if (!p.childElementCount) {
       p.className = 'small';
-      p.textContent = 'Waiting for speech';
+      p.textContent = silent >= 4 ? 'Subtitles cannot be shown on this page' : 'Waiting for speech';
     }
     return;
   }
+  const line = page;
   p.className = '';
   p.lang = config.lang === 'auto' ? '' : config.lang;
   p.replaceChildren(...line.parts.map(([text, word]) => {
@@ -112,6 +131,14 @@ async function refresh() {
     config = normalizeConfig(r.config || DEFAULT_CONFIG);
   }
   renderConfig();
+  render();
+}
+
+// Another tab goes on by itself: its page and title are asked again.
+async function followOther() {
+  if (document.body.dataset.home !== 'elsewhere') return;
+  const r = await ask({ type: 'GET_STATE' });
+  if (r.ok) state = { ...state, ...r };
   render();
 }
 
@@ -262,6 +289,12 @@ async function init() {
   $('langSelect').append(...LANGUAGES.map((l) => new Option(l.name, l.code)));
 
   $('startBtn').addEventListener('click', start);
+  $('moveBtn').addEventListener('click', start);
+  $('goBtn').addEventListener('click', async () => {
+    const tab = await chrome.tabs.update(state.activeTabId, { active: true }).catch(() => null);
+    if (tab) await chrome.windows.update(tab.windowId, { focused: true });
+    window.close();
+  });
   $('retryBtn').addEventListener('click', async () => {
     await renderGpu();
     if (gpu.works && state.currentTab && !state.currentTab.restricted) return start();
@@ -321,6 +354,7 @@ async function init() {
   await Promise.all([refresh(), renderGpu()]);
   await renderModel();
   setInterval(showLine, 250);
+  setInterval(followOther, 1000);
 }
 
 void init();

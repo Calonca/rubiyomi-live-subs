@@ -48,7 +48,6 @@ let offscreenCreatePromise = null;
 const liveState = {
   state: 'idle', // idle | starting | downloading | loading | running | error
   activeTabId: null,
-  activeTabTitle: '',
   progress: null,
   cachedModels: null,
   cacheBytes: null,
@@ -74,7 +73,6 @@ async function saveSessionState() {
         [SESSION_STATE_KEY]: {
           state: liveState.state,
           activeTabId: liveState.activeTabId,
-          activeTabTitle: liveState.activeTabTitle,
           error: liveState.error,
           gpuInfo: liveState.gpuInfo,
         },
@@ -91,7 +89,6 @@ async function restoreSessionState() {
       if (saved) {
         liveState.state = saved.state || 'idle';
         liveState.activeTabId = saved.activeTabId ?? null;
-        liveState.activeTabTitle = saved.activeTabTitle || '';
         liveState.error = saved.error || null;
         liveState.gpuInfo = saved.gpuInfo || null;
       }
@@ -115,21 +112,20 @@ async function saveConfig(partial) {
   return next;
 }
 
-function updateBadge(state) {
-  try {
-    if (state === 'running') {
-      chrome.action.setBadgeText({ text: 'LIVE' });
-      chrome.action.setBadgeBackgroundColor({ color: '#e8a33d' });
-    } else if (state === 'downloading' || state === 'loading' || state === 'starting') {
-      chrome.action.setBadgeText({ text: '...' });
-      chrome.action.setBadgeBackgroundColor({ color: '#b8ae9f' });
-    } else if (state === 'error') {
-      chrome.action.setBadgeText({ text: 'ERR' });
-      chrome.action.setBadgeBackgroundColor({ color: '#ffb4a6' });
-    } else {
-      chrome.action.setBadgeText({ text: '' });
-    }
-  } catch { /* ignore */ }
+// The mark on the toolbar icon, only for the tab with the subtitles.
+const BADGES = {
+  running: ['ON', '#e8a33d'],
+  starting: ['...', '#b8ae9f'],
+  loading: ['...', '#b8ae9f'],
+  downloading: ['...', '#b8ae9f'],
+  error: ['ERR', '#ffb4a6'],
+};
+function updateBadge(state, tabId = liveState.activeTabId) {
+  if (tabId == null) return;
+  const [text, color] = BADGES[state] || [''];
+  const closed = () => {};
+  chrome.action.setBadgeText({ tabId, text }).catch(closed);
+  if (color) chrome.action.setBadgeBackgroundColor({ tabId, color }).catch(closed);
 }
 
 async function hasOffscreenDocument() {
@@ -236,6 +232,15 @@ async function resolveTargetTab(explicitTabId) {
   return tabs[0] || null;
 }
 
+async function startFailed(tabId, error) {
+  liveState.state = 'error';
+  liveState.activeTabId = tabId;
+  liveState.error = error;
+  updateBadge('error');
+  await saveSessionState();
+  return { ok: false, error };
+}
+
 async function handleStartCapture(msg) {
   const tab = await resolveTargetTab(msg.tabId);
   if (!tab || !Number.isInteger(tab.id)) {
@@ -259,29 +264,18 @@ async function handleStartCapture(msg) {
   try {
     streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
   } catch (err) {
-    const message = `Could not capture tab audio: ${err?.message || String(err)}`;
-    liveState.state = 'error';
-    liveState.error = message;
-    updateBadge('error');
-    await saveSessionState();
-    return { ok: false, error: message };
+    return startFailed(tab.id, `Could not capture tab audio: ${err?.message || String(err)}`);
   }
 
   try {
     await injectOverlayIntoTab(tab.id);
   } catch (err) {
-    const message = `Could not inject subtitle overlay into tab: ${err?.message || String(err)}`;
-    liveState.state = 'error';
-    liveState.error = message;
-    updateBadge('error');
-    await saveSessionState();
-    return { ok: false, error: message };
+    return startFailed(tab.id, `Could not inject subtitle overlay into tab: ${err?.message || String(err)}`);
   }
 
   await ensureOffscreenDocument();
 
   liveState.activeTabId = tab.id;
-  liveState.activeTabTitle = tab.title || tab.url || `Tab ${tab.id}`;
   liveState.state = 'starting';
   liveState.error = null;
   liveState.progress = null;
@@ -321,7 +315,7 @@ async function handleStartCapture(msg) {
     chrome.runtime.sendMessage({ type: 'OFFSCREEN_WORDS_WARM' }).catch(() => {});
   }
 
-  return { ok: true, tabId: tab.id, tabTitle: liveState.activeTabTitle };
+  return { ok: true, tabId: tab.id };
 }
 
 async function toOffscreen(msg, create = true) {
@@ -341,14 +335,13 @@ async function handleStopCapture() {
 
   liveState.state = 'idle';
   liveState.activeTabId = null;
-  liveState.activeTabTitle = '';
   liveState.progress = null;
   liveState.error = null;
   liveState.lastLatencyMs = null;
   liveState.lastRtf = null;
   liveState.isSpeech = false;
   liveState.vadProb = 0;
-  updateBadge('idle');
+  updateBadge('idle', prevTabId);
   await saveSessionState();
   return { ok: true };
 }
@@ -360,10 +353,9 @@ async function handleGetState() {
 
   // If service worker thought it was running but offscreen died, reconcile cleanly
   if (liveState.state !== 'idle' && liveState.state !== 'error' && !hasOffscreen) {
+    updateBadge('idle');
     liveState.state = 'idle';
     liveState.activeTabId = null;
-    liveState.activeTabTitle = '';
-    updateBadge('idle');
     await saveSessionState();
   }
 
@@ -380,37 +372,53 @@ async function handleGetState() {
     }
   } catch { /* ignore */ }
 
+  // Opening the popup gives access to its tab. If that tab went to another site meanwhile, the
+  // subtitles can be put on the page only now.
+  if (liveState.state === 'running' && activeTab?.id === liveState.activeTabId && !activeTab.restricted) {
+    chrome.tabs.sendMessage(activeTab.id, { type: 'OVERLAY_LINE' }).catch(() => showOverlay(activeTab.id).catch(() => {}));
+  }
+
   return {
     ok: true,
     ...liveState,
     config,
     currentTab: activeTab,
+    captured: await siteOf(liveState.activeTabId),
   };
 }
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+// The site and the title of a tab as they are now, or null: Chrome tells them only for the site
+// the subtitles were started on, and for those in the manifest.
+async function siteOf(tabId) {
+  const tab = tabId == null ? null : await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url) return null;
+  return { site: new URL(tab.url).hostname.replace(/^www\./, ''), title: tab.title || '' };
+}
+
+async function showOverlay(tabId) {
+  await injectOverlayIntoTab(tabId);
+  await sendToTabSafe(tabId, {
+    type: 'OVERLAY_SHOW',
+    state: liveState.state,
+    error: forPage(liveState.error),
+    config: await loadConfig(),
+  });
+}
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await restored;
   if (liveState.activeTabId === tabId) {
     handleStopCapture().catch(() => {});
   }
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  await restored;
   if (liveState.activeTabId !== tabId) return;
-  if (changeInfo.title) {
-    liveState.activeTabTitle = changeInfo.title;
-  }
+  if (changeInfo.status) updateBadge(liveState.state); // Chrome clears it for a new page
   if (changeInfo.status === 'complete' && tab?.url && !isRestrictedUrl(tab.url)) {
     // Re-inject overlay cleanly after in-tab navigation while capture stays active
-    injectOverlayIntoTab(tabId)
-      .then(() =>
-        loadConfig().then((config) => sendToTabSafe(tabId, {
-          type: 'OVERLAY_SHOW',
-          state: liveState.state,
-          error: forPage(liveState.error),
-          config,
-        }))
-      )
-      .catch(() => {});
+    showOverlay(tabId).catch(() => {});
   }
 });
 
@@ -549,4 +557,4 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 // Rehydrate session state if SW woke up after suspension
-restoreSessionState().catch(() => {});
+const restored = restoreSessionState();

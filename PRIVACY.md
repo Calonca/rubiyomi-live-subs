@@ -12,8 +12,8 @@ advertising and no server of ours. The extension listens to a tab only after you
 - **The subtitles**, unless you choose one of the online services below. They are kept in the
   memory of the page, and are gone when you close or reload it. Subtitles in other languages than
   Japanese are never sent anywhere.
-- **What you watch.** The extension shows the title of the tab and keeps it until you close Chrome.
-  It sends neither the title nor the address of a page.
+- **What you watch.** The popup shows the site and the title of the tab, and does not keep them. The
+  extension sends neither the title nor the address of a page.
 
 ## What goes where, and when
 
