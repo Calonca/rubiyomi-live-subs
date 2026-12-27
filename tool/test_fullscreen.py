@@ -10,12 +10,14 @@ M, C and the arrows, on the document.
 Checks, with captions off and on: F, the player's button and Escape, from a normal and a
 maximized window; captions and the word card in full screen; a window that was full screen
 before; leaving by the window itself (F11), by another tab, by another page, by closing the tab;
-captions stopped in full screen; the player's keys.
+captions stopped in full screen; the player's keys; the text size, from the smallest to the largest,
+in a small player, a 1080p one and in full screen.
 
-    python3 tool/test_fullscreen.py
+    python3 tool/test_fullscreen.py [screenshot-dir]
 Needs ffmpeg for the test video.
 """
 
+import base64
 import http.server
 import json
 import os
@@ -29,6 +31,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from headless import HeadlessChrome  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix='rubiyomi-fullscreen-shots-')
+os.makedirs(OUT, exist_ok=True)
 LINE = 'ある日の暮方の事である。'  # 芥川龍之介「羅生門」(1915), public domain.
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Full screen test</title>
@@ -309,9 +313,112 @@ def keys(t):
             t.settle([False, 'normal', False], 'F again')
 
 
-def main(chrome=None, parts=(windows, leaving, keys), ext_dir=os.path.join(ROOT, 'extension')):
+LONG_LINE = '羅生門の下で、雨やみを待っていた一人の下人は、途方にくれて、'  # 24 characters without the signs, the most a line has
+LONG_ENGLISH = 'The servant had been waiting under the gate for a break in the rain, and he had nowhere to go'[:75]
+SIZES = [*range(22, 41, 2), *range(44, 81, 4)]
+
+
+def text_sizes(t):
+    """The bar and two rows of the longest line stay in the player at every size."""
+    t.set_window('normal')
+    t.start()
+    root = "document.getElementById('cohere-live-sub-host').shadowRoot"
+
+    def look():
+        """Size of the text, rows, and whether the bar and the line are inside the player and the bar is on top."""
+        return t.page(f"""(() => {{ const r = {root}, p = document.getElementById('player').getBoundingClientRect(), l = r.querySelector('.cls-slot-bottom .cls-line'), b = r.querySelector('.cls-pill');
+            const inside = (e) => {{ const q = e.getBoundingClientRect(); return q.left >= p.left && q.right <= p.right && q.top >= p.top && q.bottom <= p.bottom; }};
+            const size = parseFloat(getComputedStyle(l).fontSize), all = [...b.querySelectorAll('button:not([hidden])')];
+            const free = all.every((x) => {{ const q = x.getBoundingClientRect(); return x.contains(r.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)); }});
+            return [size, Math.round((l.getBoundingClientRect().height - 12) / (size * 1.42)), inside(l) && inside(b), free]; }})()""")
+
+    def say(text):
+        t.ext(f"chrome.tabs.sendMessage({t.tab}, {json.dumps({'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': text})}).then(() => 1, () => 1)")
+        wait(lambda: t.page(f"{root}.querySelector('.cls-slot-bottom .cls-line').textContent") == text, 'the line')
+
+    def player(w, h):
+        # A page as large as the player needs, whatever the window.
+        t.b.call('Emulation.setDeviceMetricsOverride', {'width': max(1000, w), 'height': max(640, h), 'deviceScaleFactor': 1, 'mobile': False}, session_id=t.tab_session)
+        t.page(f"document.getElementById('player').style.cssText = 'width:{w}px;height:{h}px'")
+        time.sleep(0.4)
+
+    def press(label, times=1):
+        for _ in range(times):
+            t.page(f"{root}.querySelector('[aria-label=\"{label}\"]').click()")
+
+    def saved():
+        time.sleep(0.4)
+        return t.ext("chrome.storage.local.get('asrOverlayPrefs').then((r) => r.asrOverlayPrefs?.fontSize)")
+
+    def check(what, name=None):
+        for lang, text in (('en', LONG_ENGLISH), ('ja', LONG_LINE)):
+            t.ext(f"chrome.storage.local.set({{ asrConfig: {{ lang: '{lang}' }} }}).then(() => 1)")
+            time.sleep(0.3)
+            say(text)
+            size, rows, inside, free = look()
+            assert rows <= 2 and inside and free, (what, lang, look())
+        # The word card, with the bar still free.
+        first = f"{root}.querySelector('.cls-slot-bottom .rw-word')"
+        wait(lambda: t.page(f'!!{first}'), 'words in the line')
+        t.click(first)
+        card = "document.querySelector('.rubiyomi-word-card')?.shadowRoot.querySelector('.card')"
+        wait(lambda: t.page(f"{card}?.getBoundingClientRect().height > 40"), 'the word card')
+        fits, over = t.page(f"""(() => {{ const c = {card}.getBoundingClientRect(), b = {root}.querySelector('.cls-pill').getBoundingClientRect();
+            return [c.top >= 0 && c.left >= 0 && c.right <= innerWidth && c.bottom <= innerHeight, c.left < b.right && c.right > b.left && c.top < b.bottom && c.bottom > b.top]; }})()""")
+        print(what, '| chosen', saved(), '| shown', size)
+        if name:
+            t.page(f"{root}.querySelector('.cls-root').classList.remove('cls-quiet')")
+            time.sleep(0.3)
+            with open(os.path.join(OUT, name), 'wb') as f:
+                f.write(base64.b64decode(t.b.call('Page.captureScreenshot', {'format': 'png'}, session_id=t.tab_session)['data']))
+        assert fits and not over, what
+        t.page("window.dispatchEvent(new PointerEvent('pointerdown'))")  # puts the card away; Escape would also leave full screen
+        return size
+
+    # Every step up and down, in a 1080p player.
+    player(1920, 1080)
+    t.ext("chrome.storage.local.set({ asrConfig: { lang: 'ja' } }).then(() => 1)")
+    say(LONG_LINE)
+    shown = [look()]
+    for _ in SIZES[1:]:
+        press('Larger text')
+        shown.append(look())
+    assert [s for s, *_ in shown] == SIZES and all(r <= 2 and i and f for _, r, i, f in shown), shown
+    press('Larger text')
+    assert look()[0] == 80 and saved() == 80
+    down = []
+    for _ in SIZES[1:]:
+        press('Smaller text')
+        down.append(look()[0])
+    assert down == SIZES[-2::-1], down
+    press('Larger text', len(SIZES) - 1)
+    assert check('1080p player', 'text-80-1080p.png') == 80
+
+    # A small player shows less, and the choice stays. "Larger" cannot do more there.
+    player(640, 360)
+    small = check('640 x 360 player', 'text-80-small.png')
+    assert small < 40, small
+    press('Larger text')
+    assert saved() == 80
+    t.b.call('Emulation.clearDeviceMetricsOverride', session_id=t.tab_session)
+    t.page("document.getElementById('player').style.cssText = 'width:640px;height:360px'")
+    t.press('f')
+    t.settle(FULL, 'full screen with large text')
+    assert check('full screen ' + 'x'.join(map(str, t.page('[innerWidth, innerHeight]'))), 'text-80-fullscreen.png') > small
+    t.press('f')
+    t.settle([False, 'normal', False], 'out of full screen')
+    # "Smaller" goes on from what is shown.
+    say(LONG_LINE)
+    before = look()[0]
+    press('Smaller text')
+    assert look()[0] < before and saved() < before, (before, look())
+    t.ext("chrome.storage.local.remove('asrOverlayPrefs').then(() => 1)")
+    t.stop()
+
+
+def main(chrome=None, parts=(windows, leaving, text_sizes, keys), ext_dir=os.path.join(ROOT, 'extension')):
     base = serve()
-    chrome = chrome or HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging', '--window-size=1000,640'])
+    chrome = chrome or HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging', '--window-size=1000,640', '--screen-info={1920x1080}'])
     try:
         t = Bench(chrome, base, ext_dir)
         for part in parts:
