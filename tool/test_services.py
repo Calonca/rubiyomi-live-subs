@@ -5,10 +5,11 @@ the services with made-up cards. Every other address is blocked, so nothing real
 Checks: what their answers are read as; words coloured by card or stage, and coloured again
 when a state changes; the word card's link, buttons and reasons; what a grade, an added card
 and a review send; captions split by jiten.moe; the key goes to its own service only; no line and no word leaves before
-the user agrees in the popup, and none after changing back.
+the user agrees in the popup, and none after changing back; on a page with copy protection
+(Chrome's own Clear Key) only what the user clicks is sent.
 
     python3 tool/test_services.py [screenshot-dir]
-Needs openssl for the stand-ins' certificate.
+Needs openssl for the stand-ins' certificate and ffmpeg for the test video.
 """
 import base64
 import datetime
@@ -25,6 +26,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from headless import HeadlessChrome  # noqa: E402
+from test_ahead import make_media, open_page, serve  # noqa: E402
 from test_menu import EXT_DIR, OUT, PAGE, wait  # noqa: E402
 
 LINE = '下人は雨やみを待っていた。'  # 芥川龍之介「羅生門」(1915), public domain
@@ -45,7 +47,7 @@ def jiten(path, body):
     if path == 'reader/lookup-vocabulary':
         known = {IDS['下人']: [1], IDS['待つ']: [4, 2]}
         return {'result': [known.get(w, [0]) for w, _ in body['words']]}
-    if path == 'srs/review' or path.startswith('user/vocabulary/add/'):
+    if path in ('srs/review', 'srs/set-vocabulary-state') or path.startswith('user/vocabulary/add/'):
         reviewed['jiten'] = True
         return None
     if path.endswith('/known-state'):
@@ -87,6 +89,10 @@ def wanikani(path, body):
 def jpdb(path, body):
     if path == 'parse':
         return {'tokens': [[] for _ in body['text']] if isinstance(body['text'], list) else [], 'vocabulary': []}
+    if path == 'deck/list-vocabulary':
+        return {'vocabulary': [[IDS['下人'], 1]]}
+    if path == 'lookup-vocabulary':
+        return {'vocabulary_info': [['下人', 'げにん', ['learning']] for _ in body['list']]}
     return {'decks': [[1, 'Deck']]} if path == 'list-user-decks' else {'vocabulary': []}
 
 
@@ -142,6 +148,180 @@ def page_server():
     return f'http://127.0.0.1:{srv.server_address[1]}/'
 
 
+# What the subtitles send by themselves: lines, and the words in them.
+BY_ITSELF = ('parse', 'reader/parse', 'reader/lookup-vocabulary')
+
+
+def protected_pages(b, ext, ev, store, holding, words):
+    media = make_media()
+    base, elsewhere = (f'http://127.0.0.1:{serve(media)}' for _ in range(2))  # two origins
+    by_itself = lambda name: [c for c in calls[name] if c[1] in BY_ITSELF]  # noqa: E731
+
+    def open_tab(query):
+        p = open_page(b, ext, f'{base}/?{query}', hook_first=False)
+        wait(lambda: p.pev('window.fed === true'), 'the video')
+        return p
+
+    def start(p):
+        p.inject(hook=True)
+        p.send({'type': 'OVERLAY_SHOW', 'state': 'running'})
+
+    def say(p, text, w=words):
+        found = {text: w}
+        for m in ({'type': 'SUBTITLE_UPDATE', 'isFinal': False, 'committed': text[:-1], 'partial': text[-1:]},
+                  {'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': text},
+                  {'type': 'AHEAD_UPDATE', 'piece': 1, 'lines': [{'text': text, 's': 1, 'e': 2}]}):
+            ev(f"chrome.runtime.sendMessage({json.dumps({**m, 'tabId': p.tab, 'words': found})}).then(() => 1, () => 1)")
+
+    def ask(p, text):
+        # As words_ui.js does for a line that came without its words.
+        r = p.iev(f"chrome.runtime.sendMessage({{ type: 'words-parse', texts: [{json.dumps(text)}] }})")
+        assert r['ok'], r
+        return {w['spelling'] for w in r['results'][0]}
+
+    def note(p):
+        # The popup's words screen while the captions run in this tab.
+        state = {'state': 'running', 'activeTabId': p.tab} if p else {'state': 'idle', 'activeTabId': None}
+        ev(f"chrome.storage.session.set({{ asrLiveSession: {json.dumps(state)} }}).then(() => chrome.runtime.sendMessage({{ type: 'GET_STATE' }})).then(() => 1)")
+        time.sleep(2)
+        return ev("(() => { const e = document.getElementById('protectedNote'); return e.checkVisibility() ? e.textContent : null; })()")
+
+    def embed(p, allow, w, h, path='/?fmt=file', origin=elsewhere):
+        # In place of the frame before.
+        p.pev(f"""new Promise((done) => {{ document.querySelector('iframe')?.remove(); const f = document.createElement('iframe');
+            f.allow = {json.dumps(allow)}; f.src = {json.dumps(origin + path)}; f.style.cssText = 'border:0;width:{w}px;height:{h}px'; f.onload = () => done(true); document.body.prepend(f); }})""")
+
+    def own_video(p, playing):
+        p.pev(f"(async () => {{ const v = document.getElementById('v'); v.loop = true; v.muted = false; {'await v.play()' if playing else 'v.pause()'}; return true; }})()")
+
+    def answer_of(p):
+        return ev(f"chrome.tabs.sendMessage({p.tab}, {{ type: 'COPY_PROTECTION' }}).then(r => r.isProtected)")
+
+    # Which frames count. Chrome lets another origin use copy protection only with the permission.
+    p = open_page(b, ext, f'{base}/?fmt=file', hook_first=False)
+    wait(lambda: p.pev('window.fed === true'), 'the video')
+    p.inject(hook=True)
+    p.send({'type': 'OVERLAY_SHOW', 'state': 'running'})
+    wait(lambda: answer_of(p) is False, 'the page to answer')
+    named = f'autoplay; encrypted-media {elsewhere}'
+    for playing, allow, w, h, want in ((False, 'encrypted-media', 640, 360, 'maybe'), (False, 'autoplay; fullscreen', 640, 360, False),
+                                       (False, "encrypted-media 'none'", 640, 360, False), (False, named, 640, 360, 'maybe'),
+                                       (False, 'encrypted-media', 640, 80, 'maybe'), (False, 'encrypted-media', 1, 1, False),
+                                       (True, 'encrypted-media', 728, 90, False), (True, 'encrypted-media', 1200, 700, 'maybe')):
+        own_video(p, playing)
+        embed(p, allow, w, h)
+        assert answer_of(p) == want, (playing, allow, w, h, want, answer_of(p))
+    own_video(p, True)
+    p.pev("document.getElementById('v').muted = true")
+    embed(p, 'encrypted-media', 640, 360)
+    assert answer_of(p) == 'maybe', 'a silent video of the page does not count'
+    # Of the same origin: looked into.
+    own_video(p, False)
+    embed(p, '', 640, 360, origin=base)
+    assert answer_of(p) is False
+    embed(p, '', 640, 360, '/?fmt=file&eme=first', origin=base)
+    wait(lambda: answer_of(p) is True, 'the keys in a frame of the same origin')
+    b.call('Target.closeTarget', {'targetId': p.target})
+    print('frames: those that may hold a protected player are told from the others')
+
+    WORDS = "[...document.getElementById('cohere-live-sub-host').shadowRoot.querySelectorAll('.rw-word')]"
+    CARD = "document.querySelector('.rubiyomi-word-card')?.shadowRoot.querySelector('.card')"
+    for name in ('jpdb', 'jiten'):
+        settings = {'parse': name, 'cards': name, 'agreed': {'parse': name, 'cards': name}, f'{name}Key': f'made-up-{name}', 'jpdbDeck': {'id': '1', 'name': 'Deck'}}
+        store(**settings)
+        assert ev("chrome.runtime.sendMessage({ type: 'words-sync' })")['ok']
+
+        # The video holds its keys before Start. Before the page has said anything, nothing is sent either.
+        p = open_tab('fmt=file&eme=first')
+        p.tab = ev(f"chrome.tabs.query({{}}).then(ts => ts.filter(t => t.url === {json.dumps(p.url)}).pop().id)")
+        say(p, LINE)
+        start(p)
+        say(p, LINE)
+        assert '待つ' in ask(p, LINE), 'the built-in words'
+        colours = wait(lambda: p.pev(f'Object.fromEntries({WORDS}.map(s => [s.textContent, s.dataset.state || null]))'), 'the words')
+        time.sleep(6)  # longer than the pauses between two calls
+        assert not by_itself(name) and not holding(name, LINE), calls[name]
+        # The saved card, and a word without one: jiten.moe was not asked for its state.
+        assert colours['下人'] == 'learning' and colours['待っていた'] == 'not-in-deck', colours
+        assert note(p) == 'This video is copy-protected, so its subtitles are looked up on this computer.'
+        with open(os.path.join(OUT, f'popup-protected-{name}.png'), 'wb') as f:
+            f.write(base64.b64decode(b.call('Page.captureScreenshot', {'format': 'png'}, session_id=ev.session)['data']))
+
+        # Add on the word card sends the word, and its line where the service needs it.
+        shown = '下人' if name == 'jpdb' else '待っていた'
+        p.pev(f'{WORDS}.find(s => s.textContent === {json.dumps(shown)}).click()')
+        wait(lambda: p.pev(f"!!{CARD}?.querySelector('.flip')"), 'the card')
+        p.pev(f"{CARD}.querySelector('.flip').click()")
+        for label, answer, sent in (('Add to Deck' if name == 'jpdb' else 'Add as a card', 'Added.', 'add'),
+                                    ('Easy', 'Graded Easy.', 'review'),
+                                    ('Never forget', 'Never forget: done.', 'never-forget' if name == 'jpdb' else 'neverForget-add')):
+            button = f"[...{CARD}.querySelectorAll('.grade, .tile')].find(e => e.textContent === {json.dumps(label)} && !e.disabled)"
+            wait(lambda: p.pev(f'!!{button}'), label)
+            before = len(calls[name])
+            p.pev(f'{button}.click()')
+            wait(lambda: answer in p.pev(f'{CARD}.innerText'), answer, timeout=10)
+            assert any(sent in json.dumps(c) for c in calls[name][before:]), calls[name][before:]
+        assert holding(name, LINE), calls[name]
+
+        # Another tab, not protected: sent as before.
+        q = open_tab('fmt=file')
+        start(q)
+        assert note(q) is None
+        note(None)
+        store(**settings)
+        say(q, '雨が止む。')
+        wait(lambda: holding(name, '雨が止む'), 'the line of the other tab', timeout=8)
+        if name == 'jpdb':
+            ask(q, '雨が降る')
+            assert holding(name, '雨が降る'), calls[name]
+        else:
+            wait(lambda: [c for c in calls[name] if c[1] == 'reader/lookup-vocabulary'], 'the colours of the other tab', timeout=12)
+        # The next line waits a second. The protection shows meanwhile: it must not go.
+        store(**settings)
+        say(q, '門が開く。')
+        wait(lambda: holding(name, '門が開く'), 'the first line', timeout=8)
+        say(q, '門が閉まる。')
+        q.pev("void useKeys(document.getElementById('v'))")
+        wait(lambda: q.iev('window.__rubiyomiAheadTap.isProtected()'), 'the protection')
+        n = len(by_itself(name))
+        ask(q, '門の前')
+        say(q, '門の外。')
+        time.sleep(7)
+        assert len(by_itself(name)) == n and not holding(name, '門が閉まる', '門の外', '門の前'), calls[name]
+
+        # Loaded again without keys: the user's choice counts again.
+        b.call('Page.reload', session_id=q.page)
+        time.sleep(1)
+        wait(lambda: q.pev('window.fed === true'), 'the video')
+        say(q, '門の中。')
+        time.sleep(2)
+        assert not holding(name, '門の中'), calls[name]
+        start(q)
+        say(q, '門の上。')
+        wait(lambda: holding(name, '門の上'), 'a line after loading again', timeout=8)
+
+        # A player of another origin in the page. A small one does not count while the page's own video plays.
+        embed(q, 'encrypted-media', 300, 250)
+        own_video(q, True)
+        assert answer_of(q) is False
+        say(q, '下の門。')
+        wait(lambda: holding(name, '下の門'), 'a line beside a small frame', timeout=8)
+        embed(q, 'encrypted-media', 640, 360, '/?fmt=file&eme=first')
+        own_video(q, False)
+        assert answer_of(q) == 'maybe'
+        time.sleep(6)  # what was allowed until now has gone
+        n = len(by_itself(name))
+        say(q, '上の門。')
+        ask(q, '外の門')
+        assert note(q) == 'This page embeds a player that may be copy-protected, so its subtitles are looked up on this computer.'
+        note(None)
+        time.sleep(5)
+        assert len(by_itself(name)) == n and not holding(name, '上の門', '外の門'), calls[name]
+        for t in (p, q):
+            b.call('Target.closeTarget', {'targetId': t.target})
+        print(f'{name}: with copy protection only the click was sent; other tabs as before')
+
+
 def main():
     tmp = tempfile.TemporaryDirectory()
     cert = os.path.join(tmp.name, 'cert.pem')
@@ -164,6 +344,7 @@ def main():
         page = open_tab(page_server(), 1280, 720)
         time.sleep(1)
         ev = lambda e: b.evaluate(e, session_id=popup)  # noqa: E731
+        ev.session = popup
         pev = lambda e: b.evaluate(e, session_id=page)  # noqa: E731
 
         # What the answers are read as.
@@ -187,7 +368,8 @@ def main():
         print('answers are read right')
 
         tab = ev("chrome.tabs.query({}).then(ts => ts.find(t => t.title === 'Captions test').id)")
-        ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['words_ui.js', 'subs_cache.js', 'content.js'] }}).then(() => true)")
+        ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'] }}).then(() => true)")
+        ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['ahead_hook.js'], world: 'MAIN' }}).then(() => true)")
         ev("chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'test' }).then(() => true)")
         words = ev(f"chrome.runtime.sendMessage({{ type: 'OFFSCREEN_WORDS_PARSE', texts: [{json.dumps(LINE)}], mode: 'offline' }}).then(r => r.results[0])")
         IDS.update({w['spelling']: w['jmdict_id'] for w in words if w['jmdict_id']})
@@ -374,6 +556,9 @@ def main():
         ev("chrome.runtime.sendMessage({ type: 'words-sync' }).then(() => 1)")
         time.sleep(1)
         assert calls['wanikani'] and not calls['jpdb'] and not calls['jiten'] and not holding('wanikani', LINE, '待つ', '下人'), calls
+
+        b.call('Page.navigate', {'url': 'about:blank'}, session_id=page)  # its line would be asked for again
+        protected_pages(b, ext, ev, store, holding, words)
         print('ALL SERVICE CHECKS PASSED')
     finally:
         chrome.close()
