@@ -1,0 +1,113 @@
+<!doctype html><meta charset="utf-8"><title>measure</title>
+<script type="module">
+// Runs the extension's own engine and look-ahead code on local files (tool/measure.py).
+import { EngineBridge } from '/ext/engine_bridge.js';
+import { ModelCache } from '/ext/model_cache.js';
+import { AheadStream } from '/ext/ahead.js';
+
+const RATE = 16000;
+let engine;
+
+window.init = async (config) => {
+  engine = new EngineBridge({
+    cache: new ModelCache(),
+    config: { ...config, modelBaseUrl: `${location.origin}/models` },
+    vadUrl: '/ext/models/silero_vad_v5_16k.bin',
+    diarUrl: '/ext/models/pyannote_seg3_q8.bin',
+    ctcUrl: '/ext/models/cohere_nano_ctc_q8f.bin',
+  });
+  const r = await engine.init();
+  return { gpu: r.gpuInfo.summary, diar: engine.hasNeuralDiar, ctc: engine.hasCtcAlign };
+};
+
+const pcmOf = async (name) => {
+  const b = await (await fetch(`/clips/${name}.wav?pcm`)).arrayBuffer();
+  const i = new Int16Array(b);
+  return Float32Array.from(i, (v) => v / 32768);
+};
+
+// The model on whole pieces, cut as Hugging Face Transformers cuts them for it
+// (_split_audio_chunks_energy in feature_extraction_cohere_asr.py: the quietest 0.1 s in the last 5 s before `max` seconds; up to max - 5 s stays whole).
+function pieces(pcm, max) {
+  const out = [];
+  let i = 0;
+  if (pcm.length <= (max - 5) * RATE) return [[0, pcm.length]];
+  while (i < pcm.length) {
+    if (i + max * RATE >= pcm.length) { out.push([i, pcm.length]); break; }
+    let best = 0;
+    let min = Infinity;
+    for (let p = i + (max - 5) * RATE; p + 1600 <= i + max * RATE; p += 1600) {
+      let e = 0;
+      for (let k = 0; k < 1600; k++) e += pcm[p + k] ** 2;
+      if (e < min) { min = e; best = p; }
+    }
+    out.push([i, best]);
+    i = best;
+  }
+  return out;
+}
+
+async function whole(pcm, max) {
+  const raw = engine._wasm.raw;
+  const meta = engine._sessionOpts.metaBytes;
+  const dv = new DataView(meta.buffer, meta.byteOffset, meta.byteLength);
+  const fbOff = dv.getUint32(24, true);
+  const fbLen = dv.getUint32(28, true);
+  const fb = raw._wasm_alloc(fbLen);
+  raw.HEAPU8.set(meta.subarray(fbOff, fbOff + fbLen), fb);
+  const lines = [];
+  for (const [a, b] of pieces(pcm, max)) {
+    if (b - a < 320) continue;
+    const pp = raw._wasm_alloc((b - a) * 4);
+    const mp = raw._wasm_alloc((Math.ceil((b - a) / 160) + 16) * 512);
+    const tp = raw._wasm_alloc(2048);
+    const sp = raw._wasm_alloc(8192);
+    raw.HEAPF32.set(pcm.subarray(a, b), pp >> 2);
+    const n = raw._wasm_cohere_mel(pp, b - a, fb, mp);
+    const mel = raw.HEAPF32.slice(mp >> 2, (mp >> 2) + n * 128);
+    const enc = await engine._cohereEngine.encodeMel(mel, n);
+    const dec = await engine._cohereEngine.decodeSpec(enc, 98, false, null, 0, 448);
+    raw.HEAP32.set(dec.tokens, tp >> 2);
+    raw._wasm_decode_cohere_toks(engine._wasmSession.ptr, tp, dec.tokens.length, sp, 8192);
+    lines.push({ s: a / RATE, e: b / RATE, text: raw.UTF8ToString(sp) });
+    for (const p of [pp, mp, tp, sp]) raw._wasm_free(p);
+  }
+  raw._wasm_free(fb);
+  return { lines };
+}
+
+async function live(pcm, ms) {
+  await engine.reset();
+  const lines = [];
+  const add = (r) => { for (const g of r?.finalizedSegments || []) lines.push({ s: g.start, e: g.end, text: g.text }); };
+  const n = (ms * RATE) / 1000;
+  for (let i = 0; i < pcm.length; i += n) add(await engine.processChunk(pcm.subarray(i, i + n)));
+  add(await engine.finish());
+  await engine.reset();
+  return { lines };
+}
+
+// The real look-ahead: encoded frames through WebCodecs and ahead.js, handed over as a
+// player's buffer fills.
+async function ahead(name) {
+  const pieces = new Map(); // what the page ends up with: the latest lines of every piece
+  const a = new AheadStream({ fork: () => engine.fork(), liveBusy: () => false, onUpdate: (u) => pieces.set(u.piece, u) });
+  const m = await (await fetch(`/clips/${name}.frames`)).json();
+  for (let i = 0; i < m.frames.length; i += 250) a.push({ ...m, frames: m.frames.slice(i, i + 250) }); // 5 s at a time
+  // Everything heard, the last words too (ahead.js sends them once no audio has come for 3 s).
+  while (a._queue.length || !a._tailDone || a._running) await new Promise((r) => setTimeout(r, 50));
+  await engine.reset();
+  const err = a.lastError || null;
+  await a.destroy();
+  return { lines: [...pieces.values()].flatMap((u) => u.lines), err };
+}
+
+window.run = async (name, mode) => {
+  const t0 = performance.now();
+  const r = mode === 'ahead' ? await ahead(name)
+    : mode === 'whole' ? await whole(await pcmOf(name), 35)
+      : await live(await pcmOf(name), 100);
+  return { lines: r.lines.map((l) => ({ s: l.s, e: l.e, text: l.text })), err: r.err, ms: performance.now() - t0 };
+};
+window.ready = true;
+</script>
