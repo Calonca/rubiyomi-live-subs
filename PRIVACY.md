@@ -73,7 +73,7 @@ All of it is in your Chrome profile on this computer. It is not copied to your o
 |---|---|
 | The speech file | Settings, Speech model, **Remove** |
 | Access keys and the cards read with them | Words and flashcards, **Remove** next to the key |
-| Your settings, the size and position of the subtitles, the names and states of your Anki cards, and the unpacked dictionary | Remove the extension from Chrome |
+| Your settings, whether the last subtitles had Japanese lines, the size and position of the subtitles, the names and states of your Anki cards, and the unpacked dictionary | Remove the extension from Chrome |
 
 Removing the extension deletes everything it stored. Access keys are stored without encryption, and
 each is sent only to its own service, over an encrypted connection. The Anki key goes to the address you

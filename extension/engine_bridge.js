@@ -901,8 +901,10 @@ export class EngineBridge {
   // Transcribe up to 36 s of audio as one piece, as the original model does (look-ahead only;
   // the live loop's utterance state is not touched by it on a fork). startSample places its
   // lines in the stream, cuts are the speaker changes in it (samples from its start): they and
-  // pauses break its text into lines. Returns { segments: [{ start, end, text }], tokens, ms }.
-  async transcribePiece(pcm16k, startSample = 0, cuts = []) {
+  // pauses break its text into lines. Audio whose surest moment of voice is under minVoice (0 to 1)
+  // is not transcribed. Returns { segments: [{ start, end, text }], tokens, ms, language }: the
+  // language that the model hears, if `language` asks for it and the language is left open.
+  async transcribePiece(pcm16k, startSample = 0, cuts = [], { minVoice = 0, language = false } = {}) {
     if (!this._ready) throw new Error('EngineBridge is not initialized');
     // Planned under the GPU lock: the plan's mel is a view into WASM memory, which another
     // session's step could move while this one waits.
@@ -911,9 +913,9 @@ export class EngineBridge {
       const t0 = performance.now();
       const plan = this._wasm.piece(this._wasmSession, pcm16k, startSample, cuts);
       const planMs = performance.now() - t0;
-      if (!plan?.needsGpu) return { segments: [], tokens: 0, ms: planMs, planMs };
-      const r = await this._runGpuAndCommitNow(plan);
-      return { segments: extractFinalized(r.stepRes).segments, tokens: r.decodeTokens, ms: performance.now() - t0, planMs };
+      if (!plan?.needsGpu || plan.vadProb < minVoice) return { segments: [], tokens: 0, ms: planMs, planMs, language: null };
+      const r = await this._runGpuAndCommitNow(plan, language);
+      return { segments: extractFinalized(r.stepRes).segments, tokens: r.decodeTokens, ms: performance.now() - t0, planMs, language: r.language };
     });
   }
 
@@ -927,7 +929,7 @@ export class EngineBridge {
     return this._withGpu(() => this._runGpuAndCommitNow(plan));
   }
 
-  async _runGpuAndCommitNow(plan) {
+  async _runGpuAndCommitNow(plan, wantLanguage = false) {
     const mel = plan.mel || plan.melFeatures || plan.mel_features;
     const nFrames = plan.nFrames ?? plan.T_mel ?? plan.n_frames ?? (mel ? Math.floor(mel.length / 128) : 0);
     const langTok = plan.langTok ?? plan.lang_tok ?? langToToken(this.config.lang);
@@ -991,9 +993,12 @@ export class EngineBridge {
       }
     }
 
-    if (this._onLanguage && tokens.length > 0 && nFrames >= LANGUAGE_FRAMES && langTok === COHERE_TOKENS.UNKLANG) {
+    const tell = this._onLanguage && nFrames >= LANGUAGE_FRAMES;
+    let language = null;
+    if ((tell || wantLanguage) && tokens.length > 0 && langTok === COHERE_TOKENS.UNKLANG) {
       const token = await this._cohereEngine.detectLanguage(Number(decOut?.T_enc ?? Math.ceil(nFrames / 8)));
-      this._onLanguage(LANGUAGES.find((l) => l.token === token)?.code ?? null);
+      language = LANGUAGES.find((l) => l.token === token)?.code ?? null;
+      if (tell) this._onLanguage(language);
     }
 
     const gpuPayload = {
@@ -1017,6 +1022,7 @@ export class EngineBridge {
       decodeTokens: tokens.length,
       specAccepted,
       specDrafted,
+      language,
     };
   }
 

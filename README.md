@@ -140,6 +140,7 @@ python3 tool/test_gguf.py                     # download of the model (needs its
 python3 tool/test_site.py                     # website without a graphics card
 node tool/test_ahead_queue.mjs                # look-ahead loses no sound (no browser)
 node tool/test_skipped.mjs                    # look-ahead skips and cuts no sentence (no browser)
+node tool/test_switch.mjs                     # look-ahead writes every language it hears (no browser)
 python3 tool/fleurs.py                        # downloads FLEURS into ~/.cache (450 MB)
 python3 tool/measure.py run && python3 tool/measure.py show
 ```

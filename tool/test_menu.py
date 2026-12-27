@@ -492,6 +492,7 @@ def main():
         # A line without its words, as while the dictionary still loads.
         send({'type': 'SUBTITLE_UPDATE', 'isFinal': False, 'committed': '老婆の', 'partial': '話を聞く', 'isSpeech': True})
         wait(lambda: any(l['text'].startswith('老婆の') and l['words'] for l in pev(lines_js)), 'the words that the page asks for')
+        assert ev("chrome.storage.local.get('heardJapanese').then((r) => r.heardJapanese)"), 'the next start loads the dictionary at once'
         print('automatic: Japanese lines get their words, Chinese and English lines do not')
 
         # The popup, back on Japanese: the language list and the word settings.
