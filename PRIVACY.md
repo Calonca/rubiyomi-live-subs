@@ -55,6 +55,16 @@ the table says. We sell nothing, share nothing with anyone else, and no person r
 On YouTube a small script runs before the player, because YouTube loads sound early. Until you press
 Start it only keeps the last few MB of loaded sound in the memory of that page, and sends nothing.
 
+## The website
+
+The [website of the extension](https://calonca.github.io/rubiyomi-live-subs/) runs the same speech model in
+the browser. The sound of the microphone is turned into text on the computer and is not recorded. A file
+opened there stays on the computer: it is kept in the memory of the page and gone when the page is closed.
+The page uses no cookies and no statistics. Its one download is the speech model from Hugging Face, after
+the first press on "Start subtitles" or the first opened file. The browser keeps the model until the data of
+the site is deleted in the browser's settings. GitHub hosts the page and, like any web server, sees the
+internet address of its visitors.
+
 ## What is stored, and how to delete it
 
 All of it is in your Chrome profile on this computer. It is not copied to your other computers.

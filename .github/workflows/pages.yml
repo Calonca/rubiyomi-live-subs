@@ -1,0 +1,60 @@
+name: Website
+
+# Puts site/ on https://calonca.github.io/rubiyomi-live-subs/ with the speech engine of the extension.
+# ci.yml builds and tests the extension, as for a release, and this takes the engine from its zip.
+# Needs once in the repository's settings: Pages, Source, "GitHub Actions". Actions are pinned to commits.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pages.yml
+      - THIRD_PARTY_NOTICES.txt
+      - engine/**
+      - extension/**
+      - licences/**
+      - site/**
+      - tool/make_site.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+
+  site:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: zip
+          path: dist
+      - name: Put the built extension in place
+        run: |
+          rm -r extension
+          unzip -q dist/*.zip
+          mv rubiyomi-live-subs extension
+      - run: python3 tool/make_site.py
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist/site
+
+  deploy:
+    needs: site
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
