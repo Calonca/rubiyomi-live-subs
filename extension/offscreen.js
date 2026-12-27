@@ -1,7 +1,7 @@
 /**
  * offscreen.js — Lightweight MV3 Offscreen Document hosting:
  *   1. Tab audio capture (getUserMedia with chromeMediaSource:'tab')
- *   2. Audible passthrough playback (source -> audioCtx.destination) so tab stays unmuted!
+ *   2. The captured sound played on, as capturing mutes the tab (playOn)
  *   3. 16 kHz AudioWorklet resampler (pcm-worklet.js) wired via direct MessageChannel
  *      directly into the dedicated WebGPU + WASM Worker (engine-worker.js)
  *   4. Thin RPC bridge between background/popup and engine-worker.js
@@ -63,6 +63,7 @@ function relayLine(msg) {
 
 let audioCtx = null;
 let mediaStream = null;
+let player = null;
 let sourceNode = null;
 let workletNode = null;
 let silentGain = null;
@@ -184,6 +185,10 @@ async function teardownAudio() {
     try { silentGain.disconnect(); } catch { /* ignore */ }
     silentGain = null;
   }
+  if (player) {
+    player.srcObject = null;
+    player = null;
+  }
   if (mediaStream) {
     for (const track of mediaStream.getTracks()) {
       try { track.stop(); } catch { /* ignore */ }
@@ -194,6 +199,37 @@ async function teardownAudio() {
     try { await audioCtx.close(); } catch { /* ignore */ }
     audioCtx = null;
   }
+}
+
+// The captured sound goes to the speakers, or nobody hears the tab. Through the AudioContext, the
+// quickest way. But Chrome's Live Caption listens to every AudioContext: it hears the speech twice,
+// from the tab and from here, and its one window jumps between the two texts. It does not listen to
+// an element that plays a MediaStream, which is about 75 ms later: only if the user wants it.
+async function playOn() {
+  const node = sourceNode;
+  if (!node) return;
+  const speakers = audioCtx.destination;
+  if (!currentConfig.liveCaption) {
+    node.connect(speakers);
+    if (player) player.srcObject = null;
+    player = null;
+    return;
+  }
+  if (player) return;
+  const element = new Audio();
+  element.srcObject = mediaStream;
+  try {
+    await element.play();
+  } catch {
+    if (node === sourceNode) node.connect(speakers);
+    return;
+  }
+  if (node !== sourceNode || player || !currentConfig.liveCaption) {
+    element.srcObject = null;
+    return;
+  }
+  player = element;
+  try { node.disconnect(speakers); } catch { /* was not connected */ }
 }
 
 async function startCapture({ tabId, streamId, config }) {
@@ -208,7 +244,7 @@ async function startCapture({ tabId, streamId, config }) {
 
   emitStatusLocal({ state: 'starting', error: null, progress: null });
 
-  // 1. Capture tab audio IMMEDIATELY and wire audible passthrough so user hears zero mute gap!
+  // 1. Capture the tab's sound and play it on at once: from here on the tab itself is silent.
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -251,8 +287,7 @@ async function startCapture({ tabId, streamId, config }) {
     }
 
     sourceNode = audioCtx.createMediaStreamSource(mediaStream);
-    // CRITICAL: Play tab audio back to speakers so chrome.tabCapture does not mute the tab!
-    sourceNode.connect(audioCtx.destination);
+    await playOn();
 
     const workletUrl = chrome.runtime.getURL('pcm-worklet.js');
     await audioCtx.audioWorklet.addModule(workletUrl);
@@ -338,6 +373,7 @@ async function updateConfig(partial) {
   if (workletNode && partial?.chunkMs !== undefined) {
     workletNode.port.postMessage({ type: 'SET_CHUNK_MS', chunkMs: currentConfig.chunkMs });
   }
+  if (partial?.liveCaption !== undefined) await playOn();
   if (engineWorker) {
     await workerRpc('UPDATE_CONFIG', { config: currentConfig });
   }

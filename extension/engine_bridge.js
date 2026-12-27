@@ -33,6 +33,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   musicFilter: true,
   punctSplit: true, // short lines on fast dialogue, and faster (one line per sentence)
   cleanMode: false,
+  liveCaption: false, // plays the sound so that Chrome's Live Caption hears it once (offscreen.js)
   chunkMs: 100,
   vadThresh: 0.35,
   vadSilenceMs: 650,
@@ -96,6 +97,7 @@ export function normalizeConfig(partial = {}) {
     musicFilter: partial.musicFilter !== undefined ? Boolean(partial.musicFilter) : DEFAULT_CONFIG.musicFilter,
     punctSplit: true, // always on: one line per sentence (no longer a setting)
     cleanMode: partial.cleanMode !== undefined ? Boolean(partial.cleanMode) : DEFAULT_CONFIG.cleanMode,
+    liveCaption: Boolean(partial.liveCaption),
     chunkMs: Number.isFinite(chunkMs) ? Math.min(250, Math.max(80, Math.round(chunkMs))) : DEFAULT_CONFIG.chunkMs,
     vadThresh: Number.isFinite(Number(partial.vadThresh)) ? Number(partial.vadThresh) : DEFAULT_CONFIG.vadThresh,
     vadSilenceMs: Number.isFinite(Number(partial.vadSilenceMs)) ? Number(partial.vadSilenceMs) : DEFAULT_CONFIG.vadSilenceMs,

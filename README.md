@@ -101,6 +101,8 @@ Expect more mistakes with music, noise, people talking at once, slang and names.
 - Live subtitles run a little behind the speech and correct themselves while a sentence is spoken.
 - Word cards, colours and the dictionary are for Japanese only, with English meanings. On
   **Automatic**, every line is judged by its own text: a line with kana is Japanese.
+- With Chrome's own Live Caption on as well, its text jumps, because it hears the sound twice. **Use
+  with Chrome's Live Caption** in the settings stops that; the sound then comes slightly later.
 - The model can invent text on singing or noise. **Skip music** hides most of it, and
   sometimes a real short line too.
 - Only the tab you started is heard, one at a time. Tested mainly with Japanese, in Chrome on Linux
