@@ -321,8 +321,9 @@
     return runs.map((r) => ({ text: r.chars.join(''), reading: r.kanji ? readings.shift() : null }));
   }
 
-  // Where the card goes: under the line from the word on, or above it when the line is low.
-  function spot(sw, sh, card, anchor, word) {
+  // Where the card goes: under the line from the word on, or above it when the line is low. Clear
+  // of the first of `anchors` that leaves room; the last one is the word.
+  function spot(sw, sh, card, anchors) {
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
     const across = (x) => clamp(x, GAP, Math.max(sw - card - GAP, GAP));
     const lowest = sh * (1 - MAX_HEIGHT_FRACTION) - GAP;
@@ -331,7 +332,12 @@
       const bottom = sh - r.y + GAP;
       return bottom <= lowest ? { left: across(r.x), bottom: Math.max(bottom, GAP) } : null;
     };
-    return clearOf(anchor) || clearOf(word) || { left: across(word.x), bottom: clamp(sh - word.y + GAP, GAP, lowest) };
+    const word = anchors.at(-1);
+    for (const r of anchors) {
+      const place = clearOf(r);
+      if (place) return place;
+    }
+    return { left: across(word.x), bottom: clamp(sh - word.y + GAP, GAP, lowest) };
   }
 
   function el(tag, className, text) {
@@ -393,6 +399,10 @@
     const sw = document.documentElement.clientWidth || window.innerWidth;
     const sh = document.documentElement.clientHeight || window.innerHeight;
     const width = Math.min(sw < STRETCH_BELOW ? sw - GAP * 2 : MAX_WIDTH, sw);
+    // The bar above the line stays free too, when the card would reach it.
+    const bar = lineEl.getRootNode().querySelector('.cls-pill')?.getBoundingClientRect();
+    const top = bar && Math.min(w.x, sw - width - GAP) < bar.right ? Math.min(line.y, bar.top) : line.y;
+    const from = (y) => ({ x: w.x, y, w: w.w, h: line.y + line.h - y });
     close();
     card = {
       span,
@@ -404,7 +414,7 @@
       width,
       maxHeight: sh * MAX_HEIGHT_FRACTION,
       // Clear of the whole line, so it can be read with the card open.
-      place: spot(sw, sh, width, { x: w.x, y: line.y, w: w.w, h: line.h }, w),
+      place: spot(sw, sh, width, [from(top), from(line.y), w]),
     };
     host = el('div', 'rubiyomi-word-card');
     host.style.cssText = 'all: initial !important; position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; pointer-events: none !important;';

@@ -25,9 +25,15 @@
   const FADE_AFTER_NEW_SPEECH_MS = 1800;
   const FADE_OUT_MS = 8000;
   const SILENCE_CLEAR_MS = 10000;
-  const MIN_FONT_PX = 14;
-  const MAX_FONT_PX = 40;
+  // The sizes to choose from: by 2 up to 40, by 4 above.
+  const FONT_SIZES = [14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80];
+  const MIN_FONT_PX = FONT_SIZES[0];
+  const MAX_FONT_PX = FONT_SIZES.at(-1);
   const DEFAULT_FONT_PX = 22;
+  // How wide a row has to be, in letters, for a whole line to fit in two rows. A line has up to 24
+  // characters in Japanese and Chinese, and 62 narrower ones in languages with spaces.
+  const rowLetters = (lang) => (/^(ja|zh)/.test(lang) ? 15.5 : 20.5);
+  const LINE_PADDING_PX = 28;
 
   const FALLBACK_CSS = `
     :host { all: initial; position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2147483647; font-family: "Noto Sans JP", system-ui, sans-serif; }
@@ -101,6 +107,7 @@
       this._observedVideo = null;
       this._videoPollTimer = null;
       this._lastBoxKey = '';
+      this.shownSize = DEFAULT_FONT_PX; // the size chosen, or less in a small player
 
       this._mount();
       this._loadPrefs();
@@ -158,8 +165,8 @@
         svg.append(p);
         return svg;
       };
-      const smaller = button('Smaller text', 'A', () => this.adjustFontSize(-2));
-      const larger = button('Larger text', 'A', () => this.adjustFontSize(2));
+      const smaller = button('Smaller text', 'A', () => this.adjustFontSize(-1));
+      const larger = button('Larger text', 'A', () => this.adjustFontSize(1));
       larger.classList.add('cls-larger');
       this.resetBtn = button('Back to the first position', icon('M4 10a8 8 0 1 1 1 7M4 4v6h6'), () => {
         this.prefs.offsetX = 0;
@@ -244,12 +251,16 @@
     _loadPrefs() {
       try {
         if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-          chrome.storage.local.get(PREFS_KEY, (data) => {
-            const p = data?.[PREFS_KEY];
-            if (!p) return;
+          chrome.storage.onChanged.addListener((changes) => {
+            if (!changes.asrConfig) return;
+            this.lang = changes.asrConfig.newValue?.lang;
+            this.reposition();
+          });
+          chrome.storage.local.get([PREFS_KEY, 'asrConfig'], (data) => {
+            this.lang = data?.asrConfig?.lang;
+            const p = data?.[PREFS_KEY] || {};
             if (Number.isFinite(p.fontSize)) {
               this.prefs.fontSize = Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, p.fontSize));
-              this.root.style.setProperty('--cls-font-size', `${this.prefs.fontSize}px`);
             }
             if (Number.isFinite(p.offsetX)) this.prefs.offsetX = p.offsetX;
             if (Number.isFinite(p.offsetY)) this.prefs.offsetY = p.offsetY;
@@ -270,9 +281,16 @@
       }, 150);
     }
 
-    adjustFontSize(delta) {
-      this.prefs.fontSize = Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, this.prefs.fontSize + delta));
-      this.root.style.setProperty('--cls-font-size', `${this.prefs.fontSize}px`);
+    /** The next larger (1) or smaller (-1) size. */
+    adjustFontSize(direction) {
+      const { fontSize } = this.prefs;
+      if (direction > 0) {
+        if (this.shownSize < fontSize) return; // as large as this player allows
+        this.prefs.fontSize = FONT_SIZES.find((s) => s > fontSize) ?? MAX_FONT_PX;
+      } else {
+        const seen = Math.min(fontSize, this.shownSize);
+        this.prefs.fontSize = FONT_SIZES.findLast((s) => s < seen) ?? MIN_FONT_PX;
+      }
       this._savePrefsDebounced();
       this.reposition();
     }
@@ -416,7 +434,7 @@
     }
 
     _expectedFixedHeight() {
-      const slotH = this.prefs.fontSize * 1.42 * 2 + 12;
+      const slotH = this.shownSize * 1.42 * 2 + 12;
       // the bar, a gap and one slot (the new line writes over the previous one)
       return Math.ceil(44 + 8 + slotH);
     }
@@ -430,7 +448,8 @@
 
       let baseCenterX;
       let baseBottomY;
-      let stageW;
+      let topY = 8;
+      let room; // the width there is
 
       if (anchor) {
         const r = anchor.rect;
@@ -441,12 +460,21 @@
         baseCenterX = (visLeft + visRight) * 0.5;
         const bottomMargin = Math.max(36, Math.min(68, r.height * 0.09));
         baseBottomY = Math.max(60, visBottom - bottomMargin);
-        stageW = Math.max(240, Math.min(860, visW - 32));
+        topY = Math.max(8, r.top);
+        room = visW - 32;
       } else {
         baseCenterX = vw * 0.5;
         baseBottomY = vh - 36;
-        stageW = Math.max(240, Math.min(860, vw * 0.84));
+        room = vw * 0.84;
       }
+
+      // The size chosen, or the largest one with which the bar and two rows fit in the player.
+      const letters = rowLetters(this.lang);
+      const widest = (room - LINE_PADDING_PX) / letters;
+      const highest = (baseBottomY - topY - 44 - 8 - 12) / (1.42 * 2);
+      this.shownSize = Math.max(MIN_FONT_PX, Math.min(this.prefs.fontSize, Math.floor(widest), Math.floor(highest)));
+      this.root.style.setProperty('--cls-font-size', `${this.shownSize}px`);
+      const stageW = Math.max(240, Math.min(Math.max(860, this.shownSize * letters + LINE_PADDING_PX), room));
 
       const boxW = Math.round(stageW);
       const boxH = this._expectedFixedHeight();
