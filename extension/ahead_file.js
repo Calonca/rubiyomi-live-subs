@@ -68,6 +68,7 @@
   let node = null;
   let res = null;
   let anchor = null;      // { t: media time of the resampler's first output, n: outputs so far }
+  let off = -Infinity;    // seconds the count of samples is from the player's clock, in this message
   let pending = [];
   let pendingT = null;
   let pendingN = 0;
@@ -87,7 +88,9 @@
   }
 
   function flush() {
-    if (pendingN && pendingT != null) send({ type: 'AHEAD_PCM', t: pendingT, pcm: toB64Int16(pending, pendingN) });
+    if (pendingN && pendingT != null) send({ type: 'AHEAD_PCM', t: pendingT - off, pcm: toB64Int16(pending, pendingN) });
+    if (anchor && pendingN) anchor.t -= off;
+    off = -Infinity;
     pending = [];
     pendingN = 0;
     pendingT = null;
@@ -130,6 +133,9 @@
       anchor = { t: now - n / inRate, in: 0, n: 0 };
     }
     anchor.in += n;
+    // Chrome loses some samples when it is late, most often without a sound card, and the count falls
+    // behind. A late call makes one block look further behind than it is: the largest value is right.
+    off = Math.max(off, anchor.t + anchor.in / inRate - now);
     const y = res.push(x);
     if (!y.length) return;
     if (pendingT == null) pendingT = anchor.t + anchor.n / OUT_RATE;
