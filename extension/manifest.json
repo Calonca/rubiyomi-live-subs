@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Rubiyomi Live Subs",
   "short_name": "Rubiyomi Subs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiC2gOl4It6OVMv5+LK1FPnyefIqRi3v5qU0HeVbh6bmj0mB3a1fp4oW+Abqe99eLFaOUFgX4YXGRM62FE6ONTIAxzJSM94O6R7H01xzLscezVJoziFMLV08jT9CnlAEb6HytOLXOzUGv1VFMbjOFyYZHZyD+IIeAJjBiVdWTuW6UnqVXiupyit0Z3A1mfA8fuXu9+tabJLzYE20mJdrVwaCjqqozA9G+9qZ6NmlT9AOt44/eyGH8gq8SZcc1fFcG27G/6rjpNv0WLrgD7IRXc413kHqBAvPyoko5viyguvr38IesD1xWLLBdB+BETins+AuyRltSsbYm6DW0Ul2SmQIDAQAB",
   "description": "Live subtitles for any tab, made on your own computer. Japanese subtitles get a word card, coloured by your flashcards.",
   "minimum_chrome_version": "116",
