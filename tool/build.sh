@@ -48,7 +48,7 @@ dict() {
     local api=https://api.github.com/repos/scriptin/jmdict-simplified/releases
     mkdir -p target/dict extension/dict
     if [ -n "${JMDICT:-}" ]; then api+=/tags/${JMDICT/+/%2B}; else api+=/latest; fi
-    curl -fsSL "$api" >target/dict/release.json
+    curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "$api" >target/dict/release.json
     read -r version url sha < <(python3 - <<'PY'
 import json
 r = json.load(open('target/dict/release.json'))

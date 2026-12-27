@@ -133,6 +133,9 @@ python3 tool/measure.py run && python3 tool/measure.py show
 
 The Python tests start a headless Chrome of their own with a temporary profile and no sound.
 
+GitHub builds the extension and runs these tests for every pull request, without a graphics card and
+without `test_gguf.py`. A tag such as `v0.1.0` does the same and attaches the zip to a draft release.
+
 ## Licence
 
 The code is under the [MIT licence](LICENSE). The models and dictionaries have their own licences,
