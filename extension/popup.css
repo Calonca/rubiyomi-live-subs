@@ -39,6 +39,7 @@ a.centre { font-size: 13px; text-align: center; }
 .small { font-size: 13px; color: var(--muted); }
 .lead { font-size: 15px; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; }
 .lead + .small { margin-top: 4px; }
+#otherTitle { overflow-wrap: anywhere; }
 .bad { color: var(--bad); }
 
 header { height: 56px; padding: 0 8px 0 16px; display: flex; align-items: center; gap: 10px; }
@@ -110,6 +111,7 @@ select, input { height: 40px; min-width: 0; padding: 0 8px; border-radius: 8px; 
 [data-home="ready"] [data-when="ready"],
 [data-home="starting"] [data-when="starting"],
 [data-home="running"] [data-when="running"],
+[data-home="elsewhere"] [data-when="elsewhere"],
 [data-home="downloading"] [data-when="downloading"],
 [data-home="problem"] [data-when="problem"],
 [data-home="linux"] [data-when="linux"] { display: flex; }

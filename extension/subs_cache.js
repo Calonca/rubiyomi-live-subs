@@ -30,7 +30,8 @@
   const EDGE_GAP_S = 1.0;     // ... and heard up to this close behind the viewer:
   const EDGE_HOLD_MS = 450;   // hold only briefly on empty screen (last line stays visible during HOLD_S)
   const HOLD_S = 0.45;       // a synced line stays this long past its end (time to read; the next line's start cuts it)
-  const AHEAD_STALE_MS = 60000;
+  const AHEAD_STALE_MS = 60000; // of playing without news from look-ahead: it no longer runs
+  const SOURCE_HOLD_MS = 1000; // the bar names another source once it has held this long
 
   const videos = new Map(); // key -> { lines: [{ s, e, t }], covered: [[s, e]] }
 
@@ -54,9 +55,10 @@
   let uttWall = null;     // fallback start of the line in progress (engines without timings)
   let shown = -1;         // index of the cached line on screen
   let findTicks = 0;
-  let ahead = null;       // a look-ahead source is running: { source }
+  let ahead = null;       // a look-ahead source is running: { source, at, idle: ms played since }
   let refused = false;    // the page uses copy protection: no look-ahead
-  let statusKey = '';
+  let source = 'live';    // what the bar says the lines come from: 'live' | 'ahead' | 'cache'
+  let sourceNext = null;  // { name, since }: another source, not yet held long enough
   let syncedText = null;  // the synced line on screen (null: none drawn by the cache)
   let handoffKeep = false; // keep the last live line visible until the first synced line appears
   let livePrewarmed = false; // live silently un-held near the end of covered so Replay->Live has zero gap
@@ -421,21 +423,27 @@
     return iv ? iv[1] : null;
   }
 
-  function showStatus(ct) {
+  // Where the lines come from now, for the bar and the popup.
+  function showStatus() {
     const c = ctl();
-    if (!c?.statusText) return;
-    let text = null;
-    if (mode === 'replay') {
-      const end = coveredEnd(ct);
-      const live = ahead && Date.now() - ahead.at < AHEAD_STALE_MS;
-      text = live && end != null ? `${Math.max(0, Math.floor(end - ct))} s ready ahead` : 'Ready';
+    if (!c?.visible) return;
+    let name = 'live';
+    let detail = '';
+    if (mode === 'replay' && video && entry) {
+      const end = coveredEnd(video.currentTime);
+      // Look-ahead that has come to the end of the video sends no more news.
+      const runs = ahead && end != null && (ahead.idle < AHEAD_STALE_MS || end >= video.duration - 1);
+      name = runs ? 'ahead' : 'cache';
+      detail = runs ? `${Math.max(0, Math.floor(end - video.currentTime))} s ready ahead` : 'Ready';
     }
-    if (text) c._setStatus('Live', text);
-    const k = `${mode}|${text}`;
-    if (k !== statusKey) {
-      statusKey = k;
-      c.root?.setAttribute('data-source', mode === 'replay' ? (ahead ? 'ahead' : 'cache') : 'live');
+    const now = Date.now();
+    if (name === source) sourceNext = null;
+    else if (sourceNext?.name !== name) sourceNext = { name, since: now };
+    else if (now - sourceNext.since >= SOURCE_HOLD_MS) {
+      source = name;
+      sourceNext = null;
     }
+    if (name === source) c.setSource(source, detail);
   }
 
   // Look-ahead is working right at the edge of what it has heard: hold replay while the last
@@ -465,7 +473,9 @@
     }
     if (v !== video) bindVideo(v);
     if (!video) return;
+    const before = samples[samples.length - 1];
     sample();
+    if (ahead && before && !video.paused) ahead.idle += Date.now() - before.w;
     const k = videoKey(video);
     if (k !== key) {
       if (onlyLengthChanged()) renameKey(k);
@@ -520,10 +530,12 @@
       }
     }
     if (mode === 'replay') showCached(ct);
-    showStatus(ct);
   }
 
-  setInterval(tick, TICK_MS);
+  setInterval(() => {
+    tick();
+    showStatus();
+  }, TICK_MS);
 
   window.__rubiyomiSubs = {
     // A SUBTITLE_UPDATE from the engine: store it; false = do not show it (a cached part plays).
@@ -551,17 +563,20 @@
       livePrewarmed = false;
       prewarmLiveMsg = null;
       mode = 'live';
+      source = 'live';
+      sourceNext = null;
+      ctl()?.setSource('live');
       needReset = true;
       shown = -1;
     },
     // A look-ahead source (a second player of the same video ahead of this one) hands in
     // lines already placed in video time, and the stretch it has heard.
-    aheadStart(source) { ahead = { source: String(source || 'ahead'), at: Date.now() }; },
+    aheadStart(from) { ahead = { source: String(from || 'ahead'), at: Date.now(), idle: 0 }; },
     // From the engine worker (ahead.js): lines in media time and how far it has heard.
     aheadUpdate(msg) {
       if (refused) return false;
       if (!entry) return true;
-      ahead = { source: 'mse', at: Date.now() };
+      ahead = { source: 'mse', at: Date.now(), idle: 0 };
       if (msg.piece) aheadPiece(msg);
       else for (const l of msg.lines || []) this.aheadLine(l.text, l.s, l.e);
       if (msg.heardTo > msg.from) this.aheadCovered(msg.from, msg.heardTo);

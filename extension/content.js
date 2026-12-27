@@ -73,6 +73,10 @@
     else if (el.textContent !== text) el.textContent = text;
   };
 
+  // What the bar says the lines come from (subs_cache.js).
+  const SOURCES = { live: 'Live', ahead: 'Look-ahead', cache: 'Cached' };
+  const NO_AHEAD = 'Copy-protected video: look-ahead is off.';
+
   class LiveSubtitleOverlay {
     constructor() {
       this.visible = false;
@@ -170,6 +174,9 @@
         } catch { /* the extension was reloaded */ }
       });
       this.pill.append(this.dot, this.statusText, smaller, larger, this.resetBtn, stop);
+      this.running = true;
+      this.source = 'live';
+      this.sourceDetail = '';
       this._setStatus('Live');
 
       // Fixed 2-slot upward-scrolling stage (top = previous scrolled line, bottom = active line)
@@ -601,14 +608,26 @@
       if (this.statusText.title !== detail) this.statusText.title = detail;
     }
 
-    _live() {
-      this._setStatus('Live', this._lastLatencyMs === null ? '' : `${Math.round(this._lastLatencyMs)} ms behind the sound`);
+    /** Where the lines come from, as subs_cache.js sees it: 'live', 'ahead' or 'cache'. */
+    setSource(source, detail = '') {
+      this.source = source;
+      this.sourceDetail = detail;
+      this.root.dataset.source = source;
+      if (this.running) this._showSource();
+    }
+
+    _showSource() {
+      const live = this.source === 'live';
+      const detail = live && this._lastLatencyMs !== null ? `${Math.round(this._lastLatencyMs)} ms behind the sound` : this.sourceDetail;
+      const note = window.__rubiyomiAheadTap?.isProtected() ? NO_AHEAD : '';
+      this._setStatus(SOURCES[this.source], [detail, note].filter(Boolean).join('. '));
     }
 
     updateStatus({ state, progress, error } = {}) {
       if (state) this.state = state;
       this.root.classList.toggle('cls-quiet', this.state === 'running' && !error);
       this.dot.classList.remove('cls-speech', 'cls-loading', 'cls-error');
+      this.running = !error && !['downloading', 'starting', 'loading'].includes(this.state);
 
       if (error) {
         this.dot.classList.add('cls-error');
@@ -628,7 +647,7 @@
         this.dot.classList.add('cls-loading');
         this._setStatus('Starting');
       } else {
-        this._live();
+        this._showSource();
       }
     }
 
@@ -650,7 +669,8 @@
       this.dot.classList.toggle('cls-speech', isSpeech);
       this.errorBanner.textContent = '';
 
-      this._live();
+      this.running = true;
+      this._showSource();
 
       if (isFinal) {
         if (finalized) {
@@ -729,10 +749,10 @@
         case 'STATUS_UPDATE':
           controller.updateStatus(msg);
           return false;
-        case 'OVERLAY_LINE': { // the popup shows the line too: [[text, state of the word], ...]
+        case 'OVERLAY_LINE': { // the popup shows the line too, [[text, state of the word], ...], and what the bar says
           const line = controller.bottomLine;
           const parts = line.classList.contains('cls-empty') ? [] : [...line.childNodes].map((n) => [n.textContent, n.dataset?.state || null]);
-          sendResponse({ parts });
+          sendResponse({ parts, label: controller.statusText.textContent, isProtected: Boolean(window.__rubiyomiAheadTap?.isProtected()) });
           return false;
         }
         case 'EXIT_FULLSCREEN':

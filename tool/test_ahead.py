@@ -296,6 +296,7 @@ class open_page:
 
 
 STATUS_JS = "document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-status-text')?.title"
+LABEL_JS = "document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-status-text')?.textContent"
 LINES_JS = """(() => { const r = document.getElementById('cohere-live-sub-host').shadowRoot;
     return [...r.querySelectorAll('.cls-line')].filter(l => !l.classList.contains('cls-empty')).map(l => l.textContent); })()"""
 
@@ -348,6 +349,19 @@ def run_protected(b, base, ext_id, fmt, eme):
         t = p.pev("document.getElementById('v').currentTime")
         wait(lambda: p.pev("document.getElementById('v').currentTime") > t + 0.5, 'the video to play on')
         assert p.pev("(() => { const v = document.getElementById('v'); return !v.error && !!v.mediaKeys && v.getVideoPlaybackQuality().totalVideoFrames > 10; })()")
+        # The bar says why, and lines heard live are kept: they come back after going back.
+        note = 'Copy-protected video: look-ahead is off.'
+        assert p.pev(LABEL_JS) == 'Live' and p.pev(STATUS_JS).endswith(note), p.pev(STATUS_JS)
+        p.pev("document.getElementById('v').currentTime = 10; document.getElementById('v').play().then(() => 1)")
+        time.sleep(4)
+        now, at = p.pev("[Date.now(), document.getElementById('v').currentTime]")
+        p.send({'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': 'heard live', 'segments': [{'text': 'heard live', 'startWall': now - 3000, 'endWall': now - 1000}], 'audioWall': now})
+        time.sleep(0.5)
+        p.pev(f"document.getElementById('v').currentTime = {at - 2.8}")
+        wait(lambda: p.pev(LINES_JS) == ['heard live'], 'the line heard live, after going back')
+        wait(lambda: p.pev(LABEL_JS) == 'Cached', 'the bar to say so', timeout=3)
+        assert p.pev(STATUS_JS) == f'Ready. {note}', p.pev(STATUS_JS)
+        print('going back: the line heard live comes back,', p.pev(LABEL_JS), '|', p.pev(STATUS_JS))
     b.call('Target.closeTarget', {'targetId': p.target})
 
 
@@ -413,6 +427,7 @@ def run_format(b, base, ext_id, fmt, late, mode=''):
     start = lines[1]['s']
     pev(f"document.getElementById('v').currentTime = {start - 1.0}; document.getElementById('v').play()")
     st = wait(lambda: (lambda t: t if t and t.endswith(' s ready ahead') else None)(pev(STATUS_JS)), 'the Ahead status')
+    assert pev(LABEL_JS) == 'Look-ahead', pev(LABEL_JS)
     shown = wait(lambda: (lambda ls: ls if ls == ['ahead line 1'] else None)(pev(LINES_JS)), 'the synced line')
     at = pev("document.getElementById('v').currentTime")
     print('status:', st, '| on screen:', shown, 'at', round(at, 2), '(line starts', round(start, 2), ', shown 0.1 s early)')
