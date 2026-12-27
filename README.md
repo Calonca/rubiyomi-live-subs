@@ -99,7 +99,8 @@ Expect more mistakes with music, noise, people talking at once, slang and names.
   embedded player from another website that may be protected is treated as protected.
   [PRIVACY.md](PRIVACY.md) names what is not noticed.
 - Live subtitles run a little behind the speech and correct themselves while a sentence is spoken.
-- Word cards, colours and the dictionary are for Japanese only, with English meanings.
+- Word cards, colours and the dictionary are for Japanese only, with English meanings. On
+  **Automatic**, every line is judged by its own text: a line with kana is Japanese.
 - The model can invent text on singing or noise. **Skip music** hides most of it, and
   sometimes a real short line too.
 - Only the tab you started is heard, one at a time. Tested mainly with Japanese, in Chrome on Linux

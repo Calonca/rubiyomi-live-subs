@@ -11,7 +11,7 @@ advertising and no server of ours. The extension listens to a tab only after you
 - **The sound.** Your own graphics card turns it into text. It is never recorded or sent.
 - **The subtitles**, unless you choose one of the online services below. They are kept in the
   memory of the page, and are gone when you close or reload it. Subtitles in other languages than
-  Japanese are never sent anywhere.
+  Japanese are never sent anywhere. On **Automatic**, only a line with kana counts as Japanese here.
 - **What you watch.** The popup shows the site and the title of the tab, and does not keep them. The
   extension sends neither the title nor the address of a page.
 

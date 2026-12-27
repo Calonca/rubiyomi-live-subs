@@ -1,11 +1,15 @@
 // The words of Japanese captions, in the service worker: where they are found (offline in
 // the offscreen document, or by jpdb.io or jiten.moe), the states of their cards (Anki,
-// jpdb.io, WaniKani or jiten.moe) and what the word card does with them. Other languages never get here.
+// jpdb.io, WaniKani or jiten.moe) and what the word card does with them. Other languages never get
+// here, except short lines of only kanji on "Automatic" (japanese.js), and those stay offline.
 
+import '../japanese.js';
 import { createJpdb, GRADES as JPDB_GRADES, ACTIONS as JPDB_ACTIONS } from './jpdb.js';
 import { createAnki, ankiCall, GRADES as ANKI_GRADES, ACTIONS as ANKI_ACTIONS } from './anki.js';
 import { createWaniKani, GRADES as WANIKANI_GRADES, ACTIONS as WANIKANI_ACTIONS } from './wanikani.js';
 import { createJiten, GRADES as JITEN_GRADES, ACTIONS as JITEN_ACTIONS } from './jiten.js';
+
+const { sure, chosen } = globalThis.__rubiyomiJapanese;
 
 export const SETTINGS_KEY = 'wordsSettings';
 
@@ -68,22 +72,23 @@ async function settingsFor(tab) {
  * the finished lines are also sent there, a batch at a time, and their words replace the offline
  * ones on the page (`words-seed`), most often before the line is due. Not with copy protection.
  */
-export async function stampWords(msg, { offscreen, tab, send }) {
+export async function stampWords(msg, { offscreen, lang, tab, send }) {
   if (!msg.words) return msg;
   try {
     const page = { tab, send };
     const s = await wordSettings();
+    const spoken = await lang();
     const g = grader(s);
     if (g) {
-      const all = Object.values(msg.words).flat();
-      await stampStates(g, all);
-      if (msg.type === 'AHEAD_UPDATE' || msg.isFinal) freshen(all, page);
+      await stampStates(g, Object.values(msg.words).flat());
+      const certain = Object.entries(msg.words).filter(([t]) => sure(t, spoken));
+      if (msg.type === 'AHEAD_UPDATE' || msg.isFinal) freshen(certain.flatMap(([, words]) => words), page);
     }
     if (onlineKey(s)) {
       const finished = msg.type === 'AHEAD_UPDATE'
         ? (msg.lines || []).map((l) => String(l.text || ''))
         : msg.isFinal ? [String(msg.finalized || '').trim(), ...(msg.segments || []).map((x) => String(x.text || ''))] : [];
-      for (const t of finished) if (msg.words[t]) refine.texts.set(t, page);
+      for (const t of finished) if (msg.words[t] && sure(t, spoken)) refine.texts.set(t, page);
       refine.offscreen = offscreen;
       void runRefine();
     }
@@ -277,13 +282,15 @@ export async function onWords(msg, { offscreen, lang, tab, captured }) {
     const s = await wordSettings();
     switch (msg.type) {
       case 'words-config': {
-        const enabled = (await lang()) === 'ja';
+        const spoken = await lang();
+        const enabled = chosen(spoken);
         if (!enabled) return { ok: true, enabled };
         void syncCards(false);
         const g = grader(s);
         return {
           ok: true,
           enabled,
+          lang: spoken,
           parse: s.parse,
           grader: g && {
             name: g.name,
@@ -296,10 +303,11 @@ export async function onWords(msg, { offscreen, lang, tab, captured }) {
         };
       }
       case 'words-parse': {
-        if ((await lang()) !== 'ja') return { ok: false, error: 'not Japanese' };
+        const spoken = await lang();
+        if (!chosen(spoken)) return { ok: false, error: 'not Japanese' };
         // jiten.moe gets only finished lines (stampWords): these calls come many times a sentence.
         const own = await settingsFor(tab);
-        const mode = own.parse === 'jpdb' && onlineKey(own) ? 'jpdb' : 'offline';
+        const mode = own.parse === 'jpdb' && onlineKey(own) && msg.texts.every((t) => sure(t, spoken)) ? 'jpdb' : 'offline';
         const reply = await offscreen({ type: 'OFFSCREEN_WORDS_PARSE', texts: msg.texts, mode, key: String(s.jpdbKey || '').trim() });
         if (!reply?.ok) throw new Error(reply?.error || 'the word finder did not answer');
         await chrome.storage.session.remove('wordsError');

@@ -352,7 +352,7 @@ def main():
         tab = ev(f"chrome.tabs.query({{}}).then(ts => ts.find(t => (t.url || t.pendingUrl || '').startsWith('{base}') || t.title === 'Captions test').id)")
 
         # As background.js does on Start, without the tab capture.
-        ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['words_ui.js', 'subs_cache.js', 'content.js'] }}).then(() => true)")
+        ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['japanese.js', 'words_ui.js', 'subs_cache.js', 'content.js'] }}).then(() => true)")
         ev("chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'test' }).then(() => true)")
         t0 = time.time()
         warm = ev("chrome.runtime.sendMessage({ type: 'OFFSCREEN_WORDS_WARM' })")
@@ -458,6 +458,42 @@ def main():
         lines = wait(lambda: (lambda ls: ls if 'English' in ls[-1]['text'] else None)(pev(lines_js)), 'the English line')
         assert not any(l['words'] for l in lines if 'English' in l['text']), lines
         print('english line plain:', lines[-1]['text'])
+        # Automatic: every line is treated by its own language. The messages come from the engine's
+        # worker, as in a real session; the page also asks for the words of a line without them.
+        ev("chrome.storage.local.set({ asrConfig: { lang: 'auto' } }).then(() => true)")
+        send({'type': 'words-changed'})
+        ev("""(() => {
+            window.Worker = class extends Worker { constructor(...a) { super(...a); window.__engine = this; } };
+            chrome.runtime.sendMessage = ((real) => (m, ...more) => { (window.__sent ??= []).push(m); return real.call(chrome.runtime, m, ...more); })(chrome.runtime.sendMessage);
+            return true; })()""", off)
+        ev("chrome.runtime.sendMessage({ type: 'OFFSCREEN_UPDATE_CONFIG', config: { lang: 'auto' } }).then(() => true)")
+        ev("(chrome.runtime.sendMessage({ type: 'OFFSCREEN_CANCEL_DOWNLOAD' }), true)")
+        wait(lambda: ev('!!window.__engine', off), 'the engine')
+        engine = lambda m: ev(f"(window.__engine.onmessage({{ data: {json.dumps({'tabId': tab, **m})} }}), true)", off)  # noqa: E731
+        ENGLISH = 'Hello again, in the same session.'
+        for text, japanese in (('今天天气很好我们去公园散步吧', False), ('下人の羅生門', True), (ENGLISH, False), ('羅生門', True),
+                               ('我们明天早上一起去学校学习', False), ('学校', False), ('雨やみを待っていた', True)):
+            engine({'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': text, 'isSpeech': False})
+            line = wait(lambda: next((l for l in reversed(pev(lines_js)) if l['text'] == text), None), text)
+            if japanese:
+                line = wait(lambda: next((l for l in pev(lines_js) if l['text'] == text and l['words']), None), f'the words of {text} on Automatic')
+                assert all(s for _, s in line['words']), line
+            else:
+                time.sleep(0.4)
+                assert not any(l['words'] for l in pev(lines_js) if l['text'] == text), text
+        click_word('待っていた')
+        assert 'to wait' in wait(lambda: card('c.innerText'), 'the word card on Automatic')
+        click(40, 40)
+        wait(lambda: pev("!document.querySelector('.rubiyomi-word-card')"), 'the card to close')
+        # Prepared ahead, both languages in one message.
+        engine({'type': 'AHEAD_UPDATE', 'lines': [{'s': 1, 'e': 2, 'text': ENGLISH}, {'s': 2, 'e': 3, 'text': LINE_3}]})
+        sent = wait(lambda: ev("window.__sent.find((m) => m.type === 'AHEAD_UPDATE')", off), 'the lines prepared ahead')
+        assert list(sent.get('words', {})) == [LINE_3] and sent['words'][LINE_3], sent
+        # A line without its words, as while the dictionary still loads.
+        send({'type': 'SUBTITLE_UPDATE', 'isFinal': False, 'committed': '老婆の', 'partial': '話を聞く', 'isSpeech': True})
+        wait(lambda: any(l['text'].startswith('老婆の') and l['words'] for l in pev(lines_js)), 'the words that the page asks for')
+        print('automatic: Japanese lines get their words, Chinese and English lines do not')
+
         # The popup, back on Japanese: the language list and the word settings.
         ev("chrome.storage.local.set({ asrConfig: { lang: 'ja' } }).then(() => true)")
         popup = b.call('Target.createTarget', {'url': f'chrome-extension://{ext_id}/popup.html'})['targetId']
@@ -472,6 +508,8 @@ def main():
         ui("document.querySelector('#words .back').click()")
         ui("(() => { const l = document.getElementById('langSelect'); l.value = 'en'; l.dispatchEvent(new Event('change')); })()")
         assert ui("document.body.dataset.screen === 'home' && getComputedStyle(document.getElementById('toWords')).display === 'none'"), 'the words row is for Japanese only'
+        ui("(() => { const l = document.getElementById('langSelect'); l.value = 'auto'; l.dispatchEvent(new Event('change')); })()")
+        assert ui("getComputedStyle(document.getElementById('toWords')).display !== 'none'"), 'Automatic has the words row too'
         ui("(() => { const l = document.getElementById('langSelect'); l.value = 'ja'; l.dispatchEvent(new Event('change')); })()")
         # A switch under Settings saves.
         ui("document.getElementById('toSettings').click()")

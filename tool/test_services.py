@@ -368,7 +368,7 @@ def main():
         print('answers are read right')
 
         tab = ev("chrome.tabs.query({}).then(ts => ts.find(t => t.title === 'Captions test').id)")
-        ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'] }}).then(() => true)")
+        ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['japanese.js', 'words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'] }}).then(() => true)")
         ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['ahead_hook.js'], world: 'MAIN' }}).then(() => true)")
         ev("chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'test' }).then(() => true)")
         words = ev(f"chrome.runtime.sendMessage({{ type: 'OFFSCREEN_WORDS_PARSE', texts: [{json.dumps(LINE)}], mode: 'offline' }}).then(r => r.results[0])")
@@ -442,6 +442,17 @@ def main():
         parses = [body for _, p, body, _ in calls['jiten'] if p == 'reader/parse']
         assert parses == [{'text': [LINE]}], parses
         print('jiten.moe was asked', n, 'times, then', len(calls['jiten']) - n, 'more to split:', [p for _, p, _, _ in calls['jiten']])
+
+        # Automatic: only lines that are Japanese for certain are sent there; 学校 could be Chinese.
+        ev("chrome.storage.local.set({ asrConfig: { lang: 'auto' } }).then(() => true)")
+        SURE, UNSURE = '下人は雨やみを', '学校'
+        lines = [{'s': i, 'e': i + 1, 'text': t} for i, t in enumerate((UNSURE, SURE, 'Hello there.'))]
+        ev(f"chrome.runtime.sendMessage({{ type: 'AHEAD_UPDATE', tabId: {tab}, lines: {json.dumps(lines)}, words: {{ {json.dumps(UNSURE)}: {json.dumps(words[:1])}, {json.dumps(SURE)}: {json.dumps(words[:1])} }} }}).then(() => true, () => true)")
+        parses = lambda: [body['text'] for _, p, body, _ in calls['jiten'] if p == 'reader/parse']  # noqa: E731
+        wait(lambda: len(parses()) > 1, 'the lines on Automatic')
+        time.sleep(1.5)
+        assert parses() == [[LINE], [SURE]], parses()
+        print('on Automatic only the line with kana was sent')
 
         # WaniKani: 待つ is due, the lesson of 下人 is not done, 雨やみ is not taught.
         r = use(parse='offline', cards='wanikani', wanikaniToken='made-up-wanikani')

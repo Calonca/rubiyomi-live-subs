@@ -9,6 +9,7 @@
  * ZERO WASM, WebGPU, or model I/O executes on offscreen.html's main thread.
  */
 
+import './japanese.js';
 import { normalizeConfig } from './engine_bridge.js';
 import { DEFAULT_MODEL_ID } from './model_cache.js';
 
@@ -18,7 +19,7 @@ const wordsEngine = () => import('./words_engine.js');
 // Japanese lines leave here with their words (offline, ~1-2 ms), so the page draws them in
 // colour from the first frame. Only once the dictionaries are loaded: before that the lines go
 // as they are and the page asks for their words itself. In order: one chain for all.
-const JAPANESE = /[\u3040-\u30ff\u3400-\u9fff]/;
+let isJapanese = globalThis.__rubiyomiJapanese.judge(); // a new one for every start
 let wordsMod = null;
 let wordsWarming = false;
 let relayChain = Promise.resolve();
@@ -33,11 +34,10 @@ function shownTexts(msg) {
   } else {
     texts.push(`${msg.committed || ''}${msg.partial || ''}`);
   }
-  return [...new Set(texts.filter((t) => t && JAPANESE.test(t)))];
+  return [...new Set(texts.filter((t) => t && isJapanese(t, currentConfig.lang)))];
 }
 
 async function withWords(msg) {
-  if (currentConfig?.lang !== 'ja') return msg;
   const texts = shownTexts(msg);
   if (!texts.length) return msg;
   if (wordsMod?.wordsStatus().state !== 'ready') {
@@ -202,6 +202,7 @@ async function startCapture({ tabId, streamId, config }) {
 
   activeTabId = tabId;
   currentConfig = normalizeConfig(config);
+  isJapanese = globalThis.__rubiyomiJapanese.judge();
   lastError = null;
   lastProgress = null;
 

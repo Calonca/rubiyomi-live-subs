@@ -6,7 +6,7 @@
 (() => {
   if (window.__rubiyomiWords) return;
 
-  const JAPANESE = /[぀-ヿ㐀-鿿]/;
+  const { LETTERS, judge } = globalThis.__rubiyomiJapanese;
   const PRESSES = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick'];
   const STRETCH_BELOW = 480;
   const MAX_WIDTH = 300;
@@ -44,6 +44,7 @@
   let config = null; // Promise of { enabled, parse, grader }
   let stopped = false;
   let generation = 0;
+  const isJapanese = judge();
   const cache = new Map(); // text -> words, for finished lines
   const fresh = new Map(); // text -> words that came with the caption (lines being heard too)
   const graded = new Map(); // key -> state after a grade or an add here
@@ -118,19 +119,19 @@
     if (!line) lines.set(el, (line = { text: '', live, words: [], pieces: [], asking: false, asked: null }));
     const known = cache.get(text) ?? fresh.get(text);
     const words = known ?? reuse(line.words, line.text, text);
-    Object.assign(line, { text, live, words });
+    Object.assign(line, { text, live, words, japanese: isJapanese(text, 'auto') });
     if (known) line.asked = text;
     draw(el, line);
-    if (text && JAPANESE.test(text)) void ask(el, line);
+    void ask(el, line);
   }
 
   // A finished line's words are kept; the sentence being heard changes about ten times a
   // second, so its words are asked for one text at a time, the latest when the answer before
   // is back.
   async function ask(el, line) {
-    if (stopped || line.asking || line.asked === line.text || cache.has(line.text) || fresh.has(line.text)) return;
+    if (stopped || !LETTERS.test(line.text) || line.asking || line.asked === line.text || cache.has(line.text) || fresh.has(line.text)) return;
     const cfg = await settings();
-    if (!cfg.enabled) return;
+    if (!cfg.enabled || (cfg.lang === 'auto' && !line.japanese)) return;
     const text = line.text;
     line.asking = true;
     const asked = generation;
@@ -163,7 +164,7 @@
         continue;
       }
       draw(el, line);
-      if (line.text && JAPANESE.test(line.text)) void ask(el, line);
+      void ask(el, line);
     }
   }
 
