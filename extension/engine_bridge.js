@@ -545,6 +545,9 @@ function extractFinalized(stepRes) {
   };
 }
 
+// 2.5 s. Before that the language is often wrong: 50 of 66 right at 1.6 s, 78 of 78 at 2.5 s.
+const LANGUAGE_FRAMES = 250;
+
 export class EngineBridge {
   constructor({
     cache = null,
@@ -557,6 +560,7 @@ export class EngineBridge {
     ctcBytes = null,
     ctcUrl = null,
     onStatus = null,
+    onLanguage = null, // with 'auto': the code of the language heard at each step, null for one not in LANGUAGES
   } = {}) {
     this.cache = cache || new ModelCache();
     this.config = normalizeConfig(config);
@@ -568,6 +572,7 @@ export class EngineBridge {
     this._ctcBytesOpt = ctcBytes instanceof Uint8Array ? ctcBytes : null;
     this._ctcUrlOpt = typeof ctcUrl === 'string' && ctcUrl ? ctcUrl : null;
     this._onStatus = onStatus;
+    this._onLanguage = onLanguage;
 
     this._device = null;
     this._gpuInfo = null;
@@ -865,6 +870,7 @@ export class EngineBridge {
       config: this.config,
       _modulePaths: this._modulePaths,
       _onStatus: null,
+      _onLanguage: this._onLanguage,
       _device: this._device,
       _gpuInfo: this._gpuInfo,
       _wasm: this._wasm,
@@ -981,6 +987,11 @@ export class EngineBridge {
           this._wasm.alignCtc(this._wasmSession, logProbs, tEnc);
         }
       }
+    }
+
+    if (this._onLanguage && tokens.length > 0 && nFrames >= LANGUAGE_FRAMES && langTok === COHERE_TOKENS.UNKLANG) {
+      const token = await this._cohereEngine.detectLanguage(Number(decOut?.T_enc ?? Math.ceil(nFrames / 8)));
+      this._onLanguage(LANGUAGES.find((l) => l.token === token)?.code ?? null);
     }
 
     const gpuPayload = {

@@ -115,6 +115,13 @@ tool/build.sh files    # only copy changed shaders and scripts; its header lists
 Then load the `extension/` folder unpacked. [`engine/`](engine/README.md) explains the speech engine
 and how the model files are made.
 
+The website is in [`site/`](site). It runs the engine of the built extension:
+
+```sh
+tool/build.sh engine files        # the engine only
+python3 tool/make_site.py --serve # builds dist/site and serves it at http://localhost:8790/rubiyomi-live-subs/
+```
+
 ## Test
 
 ```sh
@@ -125,6 +132,7 @@ python3 tool/test_cache.py                    # subtitles when seeking
 python3 tool/test_ahead.py                    # look-ahead timing
 python3 tool/test_fullscreen.py               # full screen and the player's keys with subtitles on
 python3 tool/test_gguf.py                     # download of the model (needs its GGUF)
+python3 tool/test_site.py                     # website without a graphics card
 node tool/test_ahead_queue.mjs                # look-ahead loses no sound (no browser)
 node tool/test_skipped.mjs                    # look-ahead skips and cuts no sentence (no browser)
 python3 tool/fleurs.py                        # downloads FLEURS into ~/.cache (450 MB)
