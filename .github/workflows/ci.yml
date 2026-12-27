@@ -1,0 +1,55 @@
+name: CI
+
+# Builds the extension as tool/build.sh does and runs the tests on that build, without a graphics
+# card. The one test left out, tool/test_gguf.py, needs the speech model. release.yml runs this too.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: tool/build.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # to ask GitHub for the newest JMdict
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zip
+          path: dist/*.zip
+          if-no-files-found: error
+
+  code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: cargo test --locked
+      - run: node tool/test_ahead_queue.mjs
+      - run: node tool/test_skipped.mjs
+
+  browser:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [menu, services, cache, ahead, fullscreen]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: zip
+          path: dist
+      - name: Put the built extension in place
+        run: |
+          rm -r extension
+          unzip -q dist/*.zip
+          mv rubiyomi-live-subs extension
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+      - run: python3 tool/test_${{ matrix.test }}.py
