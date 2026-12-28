@@ -12,6 +12,7 @@
 import './japanese.js';
 import { normalizeConfig } from './engine_bridge.js';
 import { DEFAULT_MODEL_ID } from './model_cache.js';
+import { whenIdle } from './offscreen_page.js';
 
 // Rubiyomi's word finder, loaded only when a Japanese line asks for its words.
 const wordsEngine = () => import('./words_engine.js');
@@ -273,7 +274,7 @@ async function startCapture({ tabId, streamId, config }) {
   if (audioTracks[0]) {
     audioTracks[0].addEventListener('ended', () => {
       if (gen === stopGeneration && currentState !== 'idle') {
-        stopCapture().catch(() => {});
+        track(stopCapture).catch(() => {});
       }
     });
   }
@@ -380,12 +381,15 @@ async function updateConfig(partial) {
   return { ok: true, config: currentConfig };
 }
 
+// Without work for a minute the page is closed (offscreen_page.js), and its memory is free again.
+const track = whenIdle({ busy: () => mediaStream !== null, tell: () => sendRuntime({ type: 'PAGE_IDLE' }) });
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('OFFSCREEN_')) {
     return false;
   }
 
-  (async () => {
+  track(async () => {
     switch (msg.type) {
       case 'OFFSCREEN_START':
         return startCapture(msg);
@@ -428,7 +432,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       default:
         return { ok: false, error: `Unknown offscreen message: ${msg.type}` };
     }
-  })()
+  })
     .then((res) => sendResponse(res))
     .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
 

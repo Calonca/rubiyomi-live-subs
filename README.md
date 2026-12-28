@@ -51,7 +51,7 @@ and Anki on your own computer the cards you add, if you choose them. Nothing is 
 |---|---|
 | `tabCapture` | To hear the tab you press Start on. It keeps playing. |
 | `activeTab`, `scripting` | To draw the subtitles in that tab. |
-| `offscreen` | A hidden page of the extension holds the sound and the speech engine. |
+| `offscreen` | A hidden page of the extension holds the sound and the speech engine. It is closed a minute after Stop. |
 | `storage` | Your settings, and the words of your cards for their colours. |
 | `*.youtube.com` | YouTube loads sound early. A small script has to be there before the player, so look-ahead can start at once. Until you press Start it only keeps the last few MB of loaded sound in that page's memory, and sends nothing anywhere. |
 | `jpdb.io` | Dictionary and cards, only with your access key and after you agree. |
@@ -137,10 +137,12 @@ python3 tool/test_cache.py                    # subtitles when seeking
 python3 tool/test_ahead.py                    # look-ahead timing
 python3 tool/test_fullscreen.py               # full screen and the player's keys with subtitles on
 python3 tool/test_gguf.py                     # download of the model (needs its GGUF)
+python3 tool/test_close.py                    # the memory is free again a minute after Stop
 python3 tool/test_site.py                     # website without a graphics card
 node tool/test_ahead_queue.mjs                # look-ahead loses no sound (no browser)
 node tool/test_skipped.mjs                    # look-ahead skips and cuts no sentence (no browser)
 node tool/test_switch.mjs                     # look-ahead writes every language it hears (no browser)
+node tool/test_offscreen_page.mjs             # order of Start, Stop and freeing the memory (no browser)
 python3 tool/fleurs.py                        # downloads FLEURS into ~/.cache (450 MB)
 python3 tool/measure.py run && python3 tool/measure.py show
 ```

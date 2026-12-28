@@ -5,7 +5,7 @@
  *   - Handles START_CAPTURE / STOP_CAPTURE / GET_STATE / UPDATE_CONFIG / PREFETCH_MODEL / CLEAR_CACHE
  *   - Captures active tab mediaStreamId via chrome.tabCapture.getMediaStreamId
  *   - Injects content.js + overlay.css idempotently into the target tab via chrome.scripting
- *   - Manages single-flight MV3 Offscreen Document (offscreen.html) for audio & WebGPU engine
+ *   - Opens the offscreen page (offscreen.html, audio & WebGPU engine), and closes it a minute after Stop
  *   - Relays SUBTITLE_UPDATE and STATUS_UPDATE from offscreen -> target tab & popup
  *   - Stops capture cleanly when the captured tab closes
  */
@@ -13,6 +13,7 @@
 import { DEFAULT_CONFIG, normalizeConfig } from './engine_bridge.js';
 import { pageFullscreen } from './fullscreen.js';
 import { DEFAULT_MODEL_ID } from './model_cache.js';
+import { closeOffscreenPage, hasOffscreenPage, withOffscreenPage } from './offscreen_page.js';
 import { explain } from './problems.js';
 import { onWords, stampWords, wordSettings } from './words/service.js';
 
@@ -39,7 +40,6 @@ function sendCaption(tabId, msg) {
 
 const STORAGE_CONFIG_KEY = 'asrConfig';
 const SESSION_STATE_KEY = 'asrLiveSession';
-const OFFSCREEN_PATH = 'offscreen.html';
 
 const RESTRICTED_PREFIXES = [
   'chrome://',
@@ -52,8 +52,7 @@ const RESTRICTED_PREFIXES = [
   'https://chromewebstore.google.com',
 ];
 
-let offscreenCreatePromise = null;
-
+const BUSY = new Set(['starting', 'downloading', 'loading', 'running']);
 const liveState = {
   state: 'idle', // idle | starting | downloading | loading | running | error
   activeTabId: null,
@@ -135,44 +134,6 @@ function updateBadge(state, tabId = liveState.activeTabId) {
   const closed = () => {};
   chrome.action.setBadgeText({ tabId, text }).catch(closed);
   if (color) chrome.action.setBadgeBackgroundColor({ tabId, color }).catch(closed);
-}
-
-async function hasOffscreenDocument() {
-  const url = chrome.runtime.getURL(OFFSCREEN_PATH);
-  if (typeof chrome.runtime.getContexts === 'function') {
-    const contexts = await chrome.runtime.getContexts({
-      contextTypes: ['OFFSCREEN_DOCUMENT'],
-      documentUrls: [url],
-    });
-    return contexts.length > 0;
-  }
-  if (typeof self.clients?.matchAll === 'function') {
-    const matched = await self.clients.matchAll();
-    return matched.some((c) => c.url === url);
-  }
-  return false;
-}
-
-async function ensureOffscreenDocument() {
-  if (await hasOffscreenDocument()) return;
-  if (offscreenCreatePromise) {
-    await offscreenCreatePromise;
-    return;
-  }
-  offscreenCreatePromise = chrome.offscreen.createDocument({
-    url: OFFSCREEN_PATH,
-    reasons: ['USER_MEDIA', 'AUDIO_PLAYBACK'],
-    justification:
-      'Capture active tab audio for local WebGPU/WASM live speech recognition while preserving tab audio playback.',
-  });
-  try {
-    await offscreenCreatePromise;
-  } catch (err) {
-    // Handle race if another call already created the document
-    if (!(await hasOffscreenDocument())) throw err;
-  } finally {
-    offscreenCreatePromise = null;
-  }
 }
 
 function isRestrictedUrl(url) {
@@ -283,26 +244,26 @@ async function handleStartCapture(msg) {
     return startFailed(tab.id, `Could not inject subtitle overlay into tab: ${err?.message || String(err)}`);
   }
 
-  await ensureOffscreenDocument();
+  const resp = await withOffscreenPage(async () => {
+    liveState.activeTabId = tab.id;
+    liveState.state = 'starting';
+    liveState.error = null;
+    liveState.progress = null;
+    updateBadge('starting');
+    await saveSessionState();
 
-  liveState.activeTabId = tab.id;
-  liveState.state = 'starting';
-  liveState.error = null;
-  liveState.progress = null;
-  updateBadge('starting');
-  await saveSessionState();
+    await sendToTabSafe(tab.id, {
+      type: 'OVERLAY_SHOW',
+      state: 'starting',
+      config,
+    });
 
-  await sendToTabSafe(tab.id, {
-    type: 'OVERLAY_SHOW',
-    state: 'starting',
-    config,
-  });
-
-  const resp = await chrome.runtime.sendMessage({
-    type: 'OFFSCREEN_START',
-    tabId: tab.id,
-    streamId,
-    config,
+    return chrome.runtime.sendMessage({
+      type: 'OFFSCREEN_START',
+      tabId: tab.id,
+      streamId,
+      config,
+    });
   });
 
   // By a stop or by a newer start: those set the state.
@@ -329,25 +290,22 @@ async function handleStartCapture(msg) {
   // On "Automatic" only if the subtitles before had Japanese lines; otherwise the first Japanese
   // line does it (offscreen.js).
   if (config.lang === 'ja' || (config.lang === 'auto' && before)) {
-    chrome.runtime.sendMessage({ type: 'OFFSCREEN_WORDS_WARM' }).catch(() => {});
+    toOffscreen({ type: 'OFFSCREEN_WORDS_WARM' }).catch(() => {});
   }
 
   return { ok: true, tabId: tab.id };
 }
 
-async function toOffscreen(msg, create = true) {
-  if (create) await ensureOffscreenDocument();
-  else if (!(await hasOffscreenDocument())) return null;
-  return chrome.runtime.sendMessage(msg);
+// With create = false: null if the offscreen page is not open.
+function toOffscreen(msg, create = true) {
+  return withOffscreenPage(() => chrome.runtime.sendMessage(msg), create);
 }
 
 async function handleStopCapture() {
   const prevTabId = liveState.activeTabId;
-  if (await hasOffscreenDocument()) {
-    try {
-      await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP' });
-    } catch { /* ignore */ }
-  }
+  try {
+    await toOffscreen({ type: 'OFFSCREEN_STOP' }, false);
+  } catch { /* ignore */ }
   await sendToTabSafe(prevTabId, { type: 'OVERLAY_HIDE' });
 
   liveState.state = 'idle';
@@ -366,7 +324,7 @@ async function handleStopCapture() {
 async function handleGetState() {
   await restoreSessionState();
   const config = await loadConfig();
-  const hasOffscreen = await hasOffscreenDocument();
+  const hasOffscreen = await hasOffscreenPage();
 
   // If service worker thought it was running but offscreen died, reconcile cleanly
   if (liveState.state !== 'idle' && liveState.state !== 'error' && !hasOffscreen) {
@@ -522,6 +480,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return false;
   }
 
+  // From the offscreen page: nothing has used it for a minute.
+  if (msg.type === 'PAGE_IDLE') {
+    restored.then(() => { if (!BUSY.has(liveState.state)) return closeOffscreenPage(); });
+    return false;
+  }
+
   // Request-response RPCs from popup / content script
   (async () => {
     switch (msg.type) {
@@ -537,32 +501,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const config = await saveConfig(msg.config || {});
         if (before.lang !== config.lang && liveState.activeTabId != null) {
           sendToTabSafe(liveState.activeTabId, { type: 'words-changed' });
-          if (config.lang === 'ja' && (await hasOffscreenDocument())) {
-            chrome.runtime.sendMessage({ type: 'OFFSCREEN_WORDS_WARM' }).catch(() => {});
-          }
+          if (config.lang === 'ja') toOffscreen({ type: 'OFFSCREEN_WORDS_WARM' }, false).catch(() => {});
         }
-        if (await hasOffscreenDocument()) {
-          await chrome.runtime.sendMessage({ type: 'OFFSCREEN_UPDATE_CONFIG', config }).catch(() => {});
-        }
+        await toOffscreen({ type: 'OFFSCREEN_UPDATE_CONFIG', config }, false).catch(() => {});
         return { ok: true, config };
       }
       case 'PREFETCH_MODEL': {
         const config = await loadConfig();
-        await ensureOffscreenDocument();
-        return chrome.runtime.sendMessage({
+        return toOffscreen({
           type: 'OFFSCREEN_PREFETCH_MODEL',
           modelId: msg.modelId || DEFAULT_MODEL_ID,
           baseUrl: msg.baseUrl || config.modelBaseUrl,
         });
       }
       case 'CANCEL_DOWNLOAD':
-        if (await hasOffscreenDocument()) {
-          return chrome.runtime.sendMessage({ type: 'OFFSCREEN_CANCEL_DOWNLOAD' });
-        }
-        return { ok: true };
+        return (await toOffscreen({ type: 'OFFSCREEN_CANCEL_DOWNLOAD' }, false)) ?? { ok: true };
       case 'CLEAR_CACHE':
-        await ensureOffscreenDocument();
-        return chrome.runtime.sendMessage({ type: 'OFFSCREEN_CLEAR_CACHE' });
+        return toOffscreen({ type: 'OFFSCREEN_CLEAR_CACHE' });
       default:
         return { ok: false, error: `Unknown message type: ${msg.type}` };
     }
