@@ -113,7 +113,11 @@ def main():
 
         b.evaluate('clear()')
         assert 'SHA-256 mismatch for shard_02.bin' in run("download('/damaged')")['error']
-        time.sleep(3)  # the other parts that were on their way
+        t0 = time.time()
+        while sum(sent) < WANTED:  # the other parts go on by themselves
+            assert time.time() - t0 < 60, sum(sent)
+            time.sleep(0.1)
+        time.sleep(3)  # checked and stored
         assert run("download('/good')")['ok']
         assert sum(sent) == MODEL['meta']['download'] + MODEL['shards'][2]['download']
         assert b.evaluate('sums()') == right
