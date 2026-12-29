@@ -8,8 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::cards::{CardState, JpdbIds};
-use crate::finder::Word;
+use crate::cards::{CardState, JpdbIds, Word};
 
 pub const BASE: &str = "https://jpdb.io/api/v1/";
 pub const MINIMUM_GAP_MS: u64 = 250;
@@ -65,53 +64,6 @@ pub fn error_message(status: u16, body: &str) -> String {
         code
     });
     format!("jpdb.io: {message}")
-}
-
-// path "parse": the words of each text, with their meanings, at char offsets.
-pub fn parse_words_request(texts: &[String]) -> Value {
-    json!({
-        "text": texts,
-        "token_fields": ["vocabulary_index", "position", "length"],
-        "vocabulary_fields": ["vid", "spelling", "reading", "meanings", "part_of_speech"],
-        // Char offsets, as the reader counts.
-        "position_length_encoding": "utf32",
-    })
-}
-
-pub fn parse_words_answer(json: &Value) -> Vec<Vec<Word>> {
-    let vocabulary = rows(json, "vocabulary");
-    let per_text = json.get("tokens").and_then(Value::as_array).cloned().unwrap_or_default();
-    per_text
-        .iter()
-        .map(|tokens| {
-            let mut words: Vec<Word> = tokens
-                .as_array()
-                .map(|l| l.iter().filter_map(Value::as_array).collect::<Vec<_>>())
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|t| {
-                    let v = vocabulary.get(t.first()?.as_u64()? as usize)?;
-                    let len = t.get(2)?.as_u64()? as usize;
-                    (len > 0).then_some(())?;
-                    Some(Word {
-                        start: t.get(1)?.as_u64()? as usize,
-                        len,
-                        spelling: text_at(v, 1),
-                        reading: text_at(v, 2),
-                        meanings: meanings(v.get(3)),
-                        pos: v
-                            .get(4)
-                            .and_then(Value::as_array)
-                            .map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-                            .unwrap_or_default(),
-                        jmdict_id: v.first()?.as_u64().and_then(|id| u32::try_from(id).ok()),
-                    })
-                })
-                .collect();
-            words.sort_by_key(|w| w.start);
-            words
-        })
-        .collect()
 }
 
 // path "parse": the cards of a sentence's words, to find a word's ids.
@@ -208,18 +160,6 @@ fn text_at(row: &[Value], i: usize) -> String {
     row.get(i).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
-// Plain strings, or lists of parts should jpdb.io send them split.
-fn meanings(v: Option<&Value>) -> Vec<String> {
-    let Some(Value::Array(list)) = v else { return Vec::new() };
-    list.iter()
-        .filter_map(|m| match m {
-            Value::String(s) => Some(s.clone()),
-            Value::Array(parts) => Some(parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; ")),
-            _ => None,
-        })
-        .collect()
-}
-
 fn plain(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -234,20 +174,6 @@ fn states(v: Option<&Value>) -> Vec<CardState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parsed_words_sit_at_char_offsets_with_their_meanings() {
-        let answer = json!({
-            "tokens": [[[1, 3, 2], [0, 0, 2]], []],
-            "vocabulary": [[1467640, "羅生", "らしょう", ["a gate"], ["n"]], [1538750, "下人", "げにん", ["servant", "menial"], ["n"]]],
-        });
-        let words = parse_words_answer(&answer);
-        assert_eq!(words.len(), 2);
-        assert_eq!((words[0][0].start, words[0][0].spelling.as_str()), (0, "羅生"));
-        assert_eq!((words[0][1].start, words[0][1].len), (3, 2));
-        assert_eq!(words[0][1].meanings, ["servant", "menial"]);
-        assert!(words[1].is_empty());
-    }
 
     #[test]
     fn ids_are_found_by_jmdict_id_then_spelling() {

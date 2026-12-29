@@ -39,9 +39,9 @@
   }
 
   const keyOf = (w) => `${w.spelling}|${w.reading}`;
-  const plain = ({ spelling, reading, meanings, jmdict_id, reading_index }) => ({ spelling, reading, meanings, jmdict_id, reading_index });
+  const plain = ({ spelling, reading, meanings, jmdict_id }) => ({ spelling, reading, meanings, jmdict_id });
 
-  let config = null; // Promise of { enabled, parse, grader }
+  let config = null; // Promise of { enabled, grader }
   let stopped = false;
   let generation = 0;
   const isJapanese = judge();
@@ -75,7 +75,7 @@
     return config;
   }
 
-  const alike = (a, b) => a.text === b.text && a.state === b.state && (a.word ? !!b.word && keyOf(a.word) === keyOf(b.word) : !b.word);
+  const alike = (a, b) => a.text === b.text && a.state === b.state && (a.word ? !!b.word && keyOf(a.word) === keyOf(b.word) && String(a.word.inflection || '') === String(b.word.inflection || '') : !b.word);
 
   // The line in pieces: its words and the plain text between them. A piece that stays as it
   // is keeps its element, so a press on a word is not lost when the sentence grows after it.
@@ -221,6 +221,7 @@
     .chips { display: flex; flex-wrap: wrap; padding-top: 4px; }
     .chip { padding: 2px 6px; margin: 0 4px 4px 0; border-radius: 100px; font-size: 10px; color: var(--faint); background: color-mix(in srgb, var(--outline) 60%, transparent); }
     .chip[data-state] { color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); }
+    .chain { flex: none; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .busy { flex: none; height: 2px; margin: 8px 0; background: var(--primary); }
     .message { font-size: 12px; padding-top: 4px; color: var(--faint); }
     .scroll { flex-shrink: 1; min-height: 0; overflow-y: auto; margin-top: 8px; padding-right: 6px; }
@@ -486,6 +487,12 @@
       }
       chips.append(...posLabels(word.pos).map((kind) => el('span', 'chip', kind)));
       children.push(chips);
+      // How the word is inflected here, from its dictionary form outwards.
+      if (word.inflection?.length) {
+        const chain = el('div', 'chain', word.inflection.join(' › '));
+        chain.title = chain.textContent;
+        children.push(chain);
+      }
     }
     if (busy) children.push(el('div', 'busy'));
     if (card.message) children.push(el('div', 'message', card.message));
@@ -622,15 +629,13 @@
     if (stopped) return;
     if (message?.type === 'words-changed') reset();
     if (message?.type === 'words-states') recolour(message.states);
-    if (message?.type === 'words-seed') seed(message.words, { final: message.final, redraw: true });
   });
 
   /**
    * Words that came with the captions (text -> words), so their lines are drawn in colour at
-   * once. `final`: finished lines (kept, and preferred over words found earlier); `redraw`:
-   * lines on screen with one of these texts are drawn again.
+   * once. `final`: finished lines (kept, and preferred over words found earlier).
    */
-  function seed(words, { final = false, redraw = false } = {}) {
+  function seed(words, { final = false } = {}) {
     if (stopped || !words) return;
     for (const [text, w] of Object.entries(words)) {
       if (!Array.isArray(w)) continue;
@@ -639,14 +644,6 @@
     }
     while (cache.size > 600) cache.delete(cache.keys().next().value);
     while (fresh.size > 200) fresh.delete(fresh.keys().next().value);
-    if (!redraw) return;
-    for (const [el, line] of lines) {
-      if (!el.isConnected) { lines.delete(el); continue; }
-      if (!words[line.text]) continue;
-      line.words = cache.get(line.text) ?? fresh.get(line.text);
-      line.asked = line.text;
-      draw(el, line);
-    }
   }
 
   window.__rubiyomiWords = {

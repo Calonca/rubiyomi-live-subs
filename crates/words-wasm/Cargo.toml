@@ -1,6 +1,6 @@
 [package]
 name = "words-wasm"
-description = "rubiyomi-words for the browser: wasm-bindgen glue, UTF-16 offsets, unpacking the dictionary pack."
+description = "The word finder and the flashcard helpers for the browser: wasm-bindgen glue, unpacking the dictionary."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,16 +13,11 @@ doctest = false
 
 [dependencies]
 rubiyomi-words = { path = "../rubiyomi-words" }
+word-parser = { path = "../word-parser" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasm-bindgen = "0.2"
 lzma-rs = "0.3"
-tar = { version = "0.4", default-features = false }
-js-sys = "0.3"
-
-# SQLite's clock, sleep and randomness from the browser. It compiles for WebAssembly only.
-[target.'cfg(target_family = "wasm")'.dependencies]
-sqlite-wasm-rs = { version = "0.6", default-features = false, features = ["wasm-bindgen"] }
 
 [lints]
 workspace = true

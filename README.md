@@ -2,7 +2,8 @@
 
 A Chrome extension that writes live subtitles for the sound of any tab. The speech recognition
 runs on your own graphics card; no sound is sent to a server. The subtitles stay on your computer
-too, unless you choose jpdb.io or jiten.moe for Japanese words and agree to it.
+too. Only with an online flashcard service, after you agree, words from them are sent, and the line
+of a word you add or mark.
 
 On the [website](https://calonca.github.io/rubiyomi-live-subs/), the speech recognition can be tried in the browser.
 
@@ -38,11 +39,12 @@ shows a terminal command that does the same for one start of Chrome.
 
 ## What leaves your computer
 
-The sound never does. The first start downloads the speech model from Hugging Face. Japanese
-subtitle lines, or words from them, are sent only if you choose jpdb.io or jiten.moe and agree in the
-popup. Subtitles of videos with copy protection are not sent: the built-in dictionary finds their
-words. Only a word you grade, add or mark there is sent, with its line. WaniKani gets your reviews,
-and Anki on your own computer the cards you add, if you choose them. Nothing is collected by us.
+The sound never does. The first start downloads the speech model from Hugging Face. The words of
+Japanese subtitles are found on your computer. If you choose jpdb.io or jiten.moe as the flashcard app
+and agree in the popup, a word you grade, add or mark is sent, some with their line. jiten.moe also
+gets the words of the subtitles as dictionary numbers, for their colours, but not those of videos with
+copy protection. WaniKani gets your reviews, and Anki on your own computer the cards you add, if you
+choose them. Nothing is collected by us.
 [PRIVACY.md](PRIVACY.md) says exactly what goes where, what is stored and how to delete it.
 
 ## Permissions
@@ -54,7 +56,7 @@ and Anki on your own computer the cards you add, if you choose them. Nothing is 
 | `offscreen` | A hidden page of the extension holds the sound and the speech engine. It is closed a minute after Stop. |
 | `storage` | Your settings, and the words of your cards for their colours. |
 | `*.youtube.com` | YouTube loads sound early. A small script has to be there before the player, so look-ahead can start at once. Until you press Start it only keeps the last few MB of loaded sound in that page's memory, and sends nothing anywhere. |
-| `jpdb.io` | Dictionary and cards, only with your access key and after you agree. |
+| `jpdb.io` | Your cards, only with your access key and after you agree. |
 | `api.jiten.moe`, `api.wanikani.com` | Optional: Chrome asks you when you save the key of one of them. Removing the key takes the permission back. |
 | `127.0.0.1`, `localhost` | AnkiConnect, and a speech model served on your own computer. |
 
@@ -95,7 +97,7 @@ Expect more mistakes with music, noise, people talking at once, slang and names.
 - Look-ahead needs a site that loads sound early. Everything else, such as live streams, gets live
   subtitles.
 - Look-ahead stays off for videos with copy protection, also if their sound is not encrypted. They
-  get live subtitles, and no online dictionary. This lasts until the page is loaded again. An
+  get live subtitles, and jiten.moe is not asked for the colours of their words. This lasts until the page is loaded again. An
   embedded player from another website that may be protected is treated as protected.
   [PRIVACY.md](PRIVACY.md) names what is not noticed.
 - Live subtitles run a little behind the speech and correct themselves while a sentence is spoken.
@@ -133,6 +135,7 @@ python3 tool/make_site.py --serve # builds dist/site and serves it at http://loc
 cargo test                                    # word finder
 python3 tool/test_menu.py                     # word card, Anki, popup
 python3 tool/test_services.py                 # jpdb.io, jiten.moe, WaniKani, the agreement and copy protection, with stand-ins
+python3 tool/test_finder.py                   # word finder: words, cards, old dictionaries deleted, load time and memory
 python3 tool/test_cache.py                    # subtitles when seeking
 python3 tool/test_ahead.py                    # look-ahead timing
 python3 tool/test_fullscreen.py               # full screen and the player's keys with subtitles on
@@ -161,8 +164,10 @@ listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt):
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project), the property of the
   [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance
   with the Group's [licence](https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0. Every build takes its newest version.
-- The word finder, word card and services come from [Rubiyomi](https://github.com/Calonca/rubiyomi) (MIT).
+- The word card and flashcard services come from [Rubiyomi](https://github.com/Calonca/rubiyomi) (MIT).
   Kevin Hermann contributed its jiten.moe support.
-- mecab-ipadic (NAIST), lindera, Silero VAD, pyannote segmentation.
+- [SudachiDict](https://github.com/WorksApplications/SudachiDict) (Works Applications), the rules of
+  [JL](https://github.com/rampaa/JL) and [Nazeka](https://github.com/wareya/nazeka), the Tanaka corpus,
+  Silero VAD, pyannote segmentation.
 
 This project is not affiliated with Cohere, jpdb.io, jiten.moe, WaniKani, Anki or any of the others.

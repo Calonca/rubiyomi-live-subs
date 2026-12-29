@@ -100,7 +100,7 @@
         <p class="small" id="consentText"></p>
       </div>
       <button type="button" class="big" id="consentYes">Agree</button>
-      <button type="button" class="big plain" id="consentNo"></button>
+      <button type="button" class="big plain" id="consentNo">Don't use a flashcard app</button>
       <a class="centre" href="https://github.com/Calonca/rubiyomi-live-subs/blob/main/PRIVACY.md" target="_blank" rel="noopener">What leaves your computer</a>
     </section>
 
@@ -109,15 +109,11 @@
         <p lang="ja"><span data-state="known">電車</span>が<span data-state="known">来る</span>まで、<span data-state="learning">少し</span><span data-state="due">歩きません</span>か。</p>
         <div class="legend"><span data-state="new">New</span><span data-state="learning">Learning</span><span data-state="due">To review</span><span data-state="known">Known</span></div>
       </div>
-      <label class="field">Dictionary
-        <select id="parseSelect"><option value="offline">Built-in, no internet needed</option><option value="jpdb">jpdb.io</option><option value="jiten">jiten.moe</option></select>
-      </label>
-      <div class="key" id="parseKey"></div>
-      <p class="small" id="protectedNote" hidden></p>
       <label class="field">Flashcard app
         <select id="cardsSelect"><option value="none">None</option><option value="anki">Anki</option><option value="jpdb">jpdb.io</option><option value="wanikani">WaniKani</option><option value="jiten">jiten.moe</option></select>
       </label>
       <div class="key" id="cardsKey"></div>
+      <p class="small" id="protectedNote" hidden></p>
       <label class="field" id="jpdbDeckRow">Deck for new cards<select id="jpdbDeckSelect"></select></label>
       <div class="pane inner" id="ankiConnection">
         <p class="small">Open Anki with the AnkiConnect add-on, then connect. Words you add are saved in Anki with their subtitle line.</p>
@@ -209,9 +205,10 @@
           <li>Cohere Transcribe 2 Nano, Apache 2.0</li>
           <li>Silero VAD v5, MIT</li>
           <li>pyannote segmentation 3.0, MIT</li>
-          <li>lindera, MIT</li>
-          <li><a href="https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project" target="_blank" rel="noopener">JMdict</a>, CC BY-SA 4.0. It belongs to the <a href="https://www.edrdg.org/" target="_blank" rel="noopener">EDRDG</a> and is used under its <a href="https://www.edrdg.org/edrdg/licence.html" target="_blank" rel="noopener">licence</a>, through jmdict-simplified.</li>
-          <li>mecab-ipadic, NAIST</li>
+          <li><a href="https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project" target="_blank" rel="noopener">JMdict</a>, CC BY-SA 4.0. It belongs to the <a href="https://www.edrdg.org/" target="_blank" rel="noopener">EDRDG</a> and is used under its <a href="https://www.edrdg.org/edrdg/licence.html" target="_blank" rel="noopener">licence</a>.</li>
+          <li>SudachiDict, Works Applications, Apache 2.0</li>
+          <li>Rules of JL and Nazeka, Apache 2.0</li>
+          <li>Tanaka corpus, CC BY 2.0 FR</li>
         </ul>
         <p class="small"><a href="THIRD_PARTY_NOTICES.txt" target="_blank">All notices</a></p>
         <p class="small" id="dictStatus"></p>

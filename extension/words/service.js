@@ -1,7 +1,7 @@
-// The words of Japanese captions, in the service worker: where they are found (offline in
-// the offscreen document, or by jpdb.io or jiten.moe), the states of their cards (Anki,
-// jpdb.io, WaniKani or jiten.moe) and what the word card does with them. Other languages never get
-// here, except short lines of only kanji on "Automatic" (japanese.js), and those stay offline.
+// The words of Japanese captions, in the service worker: they are found in the offscreen document,
+// on this computer. Here they get the states of their cards (Anki, jpdb.io, WaniKani or jiten.moe),
+// and the word card does with them what the user asks. Other languages never get here, except short
+// lines of only kanji on "Automatic" (japanese.js), and nothing is sent for those.
 
 import '../japanese.js';
 import { createJpdb, GRADES as JPDB_GRADES, ACTIONS as JPDB_ACTIONS } from './jpdb.js';
@@ -14,10 +14,9 @@ const { sure, chosen } = globalThis.__rubiyomiJapanese;
 export const SETTINGS_KEY = 'wordsSettings';
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  parse: 'offline', // offline | jpdb | jiten
   cards: 'none', // none | anki | jpdb | wanikani | jiten
-  // The services the user agreed to send subtitles (parse) and words (cards) to, in the popup.
-  agreed: { parse: null, cards: null },
+  // The service the user agreed to send words to, in the popup.
+  agreed: { cards: null },
   jpdbKey: '',
   jpdbDeck: null, // { id, name }
   jitenKey: '',
@@ -25,16 +24,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   anki: { url: '', key: '', deck: '', noteType: '', wordField: '', readingField: '', meaningField: '', sentenceField: '' },
 });
 
-// The settings, with what the user has not agreed to taken out: an online dictionary counts as
-// the built-in one, and `cardsHeld` says that nothing may go to the card service yet. Everything
-// here that sends asks for the settings first, so this is the only place that decides.
+// The settings. `cardsHeld` says that nothing may go to the card service yet, as the user has not
+// agreed. Everything here that sends asks for the settings first, so this is the only place that decides.
 // Kept in memory: every caption line needs them (dropped when the settings change).
 let settingsMemo = null;
 export async function wordSettings() {
   settingsMemo ??= chrome.storage.local.get(SETTINGS_KEY).then((r) => {
     const got = r[SETTINGS_KEY] || {};
     const s = { ...DEFAULT_SETTINGS, ...got, anki: { ...DEFAULT_SETTINGS.anki, ...(got.anki || {}) } };
-    if (s.parse !== 'offline' && got.agreed?.parse !== s.parse) s.parse = 'offline';
     s.cardsHeld = ['jpdb', 'jiten'].includes(s.cards) && got.agreed?.cards !== s.cards;
     return s;
   }, (e) => { settingsMemo = null; throw e; });
@@ -55,55 +52,35 @@ async function copyProtected(tab) {
 }
 
 // The settings for what the subtitles of a tab send by themselves. Unless its page has said that
-// there is no copy protection, the built-in dictionary finds the words, and jiten.moe is not asked
-// for their colours. What the user clicks goes by wordSettings().
+// there is no copy protection, jiten.moe is not asked for the colours of the words. What the user
+// clicks goes by wordSettings().
 async function settingsFor(tab) {
   const s = await wordSettings();
-  if ((s.parse !== 'offline' || s.cards === 'jiten') && (await copyProtected(tab)) !== false) {
-    s.parse = 'offline';
-    if (s.cards === 'jiten') s.cardsHeld = true;
-  }
+  if (s.cards === 'jiten' && (await copyProtected(tab)) !== false) s.cardsHeld = true;
   return s;
 }
 
 /**
- * A caption message on its way to the page of `tab`, with its words found offline (`msg.words`,
- * text -> words): their card states go on them here. With jpdb.io or jiten.moe as the word finder,
- * the finished lines are also sent there, a batch at a time, and their words replace the offline
- * ones on the page (`words-seed`), most often before the line is due. Not with copy protection.
+ * A caption message on its way to the page of `tab`, with its words (`msg.words`, text -> words):
+ * their card states go on them here.
  */
-export async function stampWords(msg, { offscreen, lang, tab, send }) {
+export async function stampWords(msg, { lang, tab, send }) {
   if (!msg.words) return msg;
   try {
-    const page = { tab, send };
-    const s = await wordSettings();
     const spoken = await lang();
-    const g = grader(s);
+    const g = grader(await wordSettings());
     if (g) {
       await stampStates(g, Object.values(msg.words).flat());
       const certain = Object.entries(msg.words).filter(([t]) => sure(t, spoken));
-      if (msg.type === 'AHEAD_UPDATE' || msg.isFinal) freshen(certain.flatMap(([, words]) => words), page);
+      if (msg.type === 'AHEAD_UPDATE' || msg.isFinal) freshen(certain.flatMap(([, words]) => words), { tab, send });
     }
-    if (onlineKey(s)) {
-      const finished = msg.type === 'AHEAD_UPDATE'
-        ? (msg.lines || []).map((l) => String(l.text || ''))
-        : msg.isFinal ? [String(msg.finalized || '').trim(), ...(msg.segments || []).map((x) => String(x.text || ''))] : [];
-      for (const t of finished) if (msg.words[t] && sure(t, spoken)) refine.texts.set(t, page);
-      refine.offscreen = offscreen;
-      void runRefine();
-    }
-  } catch { /* the offline words go as they are */ }
+  } catch { /* the words go without colours */ }
   return msg;
 }
 
 async function stampStates(g, words) {
   const states = await g.service.states(words);
   words.forEach((w, i) => (w.state = states[i]));
-}
-
-// The key of the service that finds the words, when one is chosen and has its key.
-function onlineKey(s) {
-  return String((s.parse === 'jpdb' ? s.jpdbKey : s.parse === 'jiten' ? s.jitenKey : '') || '').trim();
 }
 
 // jiten.moe and WaniKani are asked now and then for fresh states of the words heard, a batch at
@@ -164,57 +141,6 @@ async function runFreshen() {
     }
   } catch { /* the colours stay as they are */ } finally {
     fresh.running = false;
-  }
-}
-
-const REFINE_GAP_MS = 1000; // between parse calls
-const REFINE_PAUSE_MS = 60000; // after jiten.moe refuses one: its budget comes back in a minute
-const REFINE_BATCH = 40;
-// `texts`: line -> { tab, send }
-const refine = { texts: new Map(), done: new Set(), running: false, last: 0, offscreen: null };
-
-async function runRefine() {
-  if (refine.running) return;
-  refine.running = true;
-  try {
-    while (refine.texts.size) {
-      const wait = refine.last + REFINE_GAP_MS - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      for (const t of refine.texts.keys()) if (refine.done.has(t)) refine.texts.delete(t);
-      // The lines of one tab at a time: what may be sent can differ.
-      const page = refine.texts.values().next().value;
-      if (!page) break;
-      const texts = [...refine.texts.keys()].filter((t) => refine.texts.get(t).tab === page.tab).slice(0, REFINE_BATCH);
-      for (const t of texts) refine.texts.delete(t);
-      const s = await settingsFor(page.tab);
-      const key = onlineKey(s);
-      if (!key) continue; // these lines are dropped
-      refine.last = Date.now();
-      const reply = s.parse === 'jiten'
-        ? await jiten.parse(texts, async () => (await settingsFor(page.tab)).parse === 'jiten').then((results) => ({ ok: true, results }), (e) => ({ ok: false, error: e.message }))
-        : await refine.offscreen({ type: 'OFFSCREEN_WORDS_PARSE', texts, mode: 'jpdb', key });
-      if (!reply?.ok) {
-        if (!onlineKey(await settingsFor(page.tab))) continue; // changed back meanwhile, or copy protection found
-        if (s.parse === 'jiten') refine.last += REFINE_PAUSE_MS;
-        await chrome.storage.session.set({ wordsError: reply?.error || 'jpdb.io did not answer' }).catch(() => {});
-        continue;
-      }
-      const g = grader(s);
-      if (g) {
-        const all = reply.results.flat();
-        await stampStates(g, all);
-        freshen(all, page);
-      }
-      if (s.parse === 'jiten') await chrome.storage.session.remove('wordsError').catch(() => {});
-      const words = {};
-      texts.forEach((t, i) => { words[t] = reply.results[i] || []; refine.done.add(t); });
-      if (refine.done.size > 5000) refine.done.clear();
-      page.send({ type: 'words-seed', words, final: true });
-    }
-  } catch (e) {
-    await chrome.storage.session.set({ wordsError: e.message || String(e) }).catch(() => {});
-  } finally {
-    refine.running = false;
   }
 }
 
@@ -291,7 +217,6 @@ export async function onWords(msg, { offscreen, lang, tab, captured }) {
           ok: true,
           enabled,
           lang: spoken,
-          parse: s.parse,
           grader: g && {
             name: g.name,
             deck: g.deck,
@@ -305,23 +230,12 @@ export async function onWords(msg, { offscreen, lang, tab, captured }) {
       case 'words-parse': {
         const spoken = await lang();
         if (!chosen(spoken)) return { ok: false, error: 'not Japanese' };
-        // jiten.moe gets only finished lines (stampWords): these calls come many times a sentence.
-        const own = await settingsFor(tab);
-        const mode = own.parse === 'jpdb' && onlineKey(own) && msg.texts.every((t) => sure(t, spoken)) ? 'jpdb' : 'offline';
-        const reply = await offscreen({ type: 'OFFSCREEN_WORDS_PARSE', texts: msg.texts, mode, key: String(s.jpdbKey || '').trim() });
+        const reply = await offscreen({ type: 'OFFSCREEN_WORDS_PARSE', texts: msg.texts });
         if (!reply?.ok) throw new Error(reply?.error || 'the word finder did not answer');
         await chrome.storage.session.remove('wordsError');
         const g = grader(s);
         if (g) await stampStates(g, reply.results.flat());
         return { ok: true, results: reply.results };
-      }
-      case 'words-at': {
-        if (s.parse !== 'offline') return { ok: true, word: null };
-        const reply = await offscreen({ type: 'OFFSCREEN_WORD_AT', text: msg.text, at: msg.at });
-        const word = reply?.word || null;
-        const g = grader(s);
-        if (word && g) word.state = (await g.service.states([word]))[0];
-        return { ok: true, word };
       }
       case 'words-card': {
         const g = grader(s);
@@ -382,10 +296,8 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   if (a.jpdbKey !== b.jpdbKey) await jpdb.forget();
   if (a.jitenKey !== b.jitenKey) await jiten.forget();
   if (a.wanikaniToken !== b.wanikaniToken) await wanikani.forget();
-  refine.done.clear();
-  refine.texts.clear();
   fresh.pending.clear();
-  refine.last = fresh.last = 0;
+  fresh.last = 0;
   fresh.words.clear();
   anki.forget();
   const same = (k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null);

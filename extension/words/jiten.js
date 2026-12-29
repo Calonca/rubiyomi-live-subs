@@ -1,4 +1,4 @@
-// jiten.moe as the word finder and as the card service: the states of the user's cards
+// jiten.moe as the card service: the states of the user's cards
 // (synced and saved, and asked again for the words of new captions), grading, adding,
 // never-forget and blacklist. Rubiyomi's jiten.rs and grade/jiten.rs, with the network calls
 // in JavaScript. jiten.moe support in Rubiyomi was first written by Kevin Hermann.
@@ -52,7 +52,7 @@ const text = (v) => (typeof v === 'string' ? v : '');
 const kana = (ruby) => ruby.replace(/[^\u3041-\u3096\u30a1-\u30fa\u30fc\u309d\u309e[\]]+\[([^\]]+)\]/g, '$1');
 const spelt = (ruby) => ruby.replace(/\[[^\]]*\]/g, '');
 
-/** jiten.moe's answer to "reader/parse", as the words the offline finder gives (UTF-16 offsets). */
+/** jiten.moe's answer to "reader/parse", as words of the shape crates/words-wasm gives (UTF-16 offsets). */
 export function parseAnswer(texts, json) {
   const vocabulary = new Map(list(json?.vocabulary).map((v) => [`${v.wordId}|${v.readingIndex}`, v]));
   return texts.map((t, i) => {
@@ -149,10 +149,10 @@ export function createJiten({ settings, unreachable, storage = chrome.storage.lo
 
   const held = () => (cards ??= storage.get(CARDS).then((got) => got[CARDS] || {}));
 
-  // The exact reading when the parser said it, else the spelling, else the first of the entry.
+  // The card with this spelling, else the first of the entry.
   function inCards(map, word) {
     const of = word.jmdict_id == null ? null : map[word.jmdict_id];
-    return of?.find((c) => c[0] === word.reading_index) ?? of?.find((c) => c[1] === word.spelling) ?? of?.[0] ?? null;
+    return of?.find((c) => c[1] === word.spelling) ?? of?.[0] ?? null;
   }
 
   function put(map, id, index, spelling, state) {
@@ -208,7 +208,7 @@ export function createJiten({ settings, unreachable, storage = chrome.storage.lo
     const want = new Map();
     for (const w of words) {
       if (w.jmdict_id == null) continue;
-      const index = w.reading_index ?? inCards(await held(), w)?.[0] ?? 0;
+      const index = inCards(await held(), w)?.[0] ?? 0;
       const id = `${w.jmdict_id}|${index}`;
       if (now - (asked.get(id) ?? 0) > ASK_AGAIN) want.set(id, [w.jmdict_id, index]);
     }
@@ -235,16 +235,15 @@ export function createJiten({ settings, unreachable, storage = chrome.storage.lo
     await storage.remove(CARDS);
   }
 
-  /** The words of each text, as jiten.moe splits them. */
-  async function parse(texts, may) {
-    return parseAnswer(texts, await call('reader/parse', { text: texts }, may));
+  // The words of each text, as jiten.moe splits them.
+  async function parse(texts) {
+    return parseAnswer(texts, await call('reader/parse', { text: texts }));
   }
 
-  // The word's [word id, reading index]: its card's or the parser's, else jiten.moe is asked.
+  // The word's [word id, reading index]: its card's, else jiten.moe is asked.
   async function ids(word, sentence) {
     const card = inCards(await held(), word);
     if (card) return [word.jmdict_id, card[0]];
-    if (word.jmdict_id != null && word.reading_index != null) return [word.jmdict_id, word.reading_index];
     const from = sentence || word.spelling;
     const found = (await parse([from]))[0];
     const hit = found.find((w) => w.jmdict_id === word.jmdict_id) || found.find((w) => from.slice(w.start, w.start + w.len) === word.spelling);
@@ -288,9 +287,9 @@ export function createJiten({ settings, unreachable, storage = chrome.storage.lo
 
   /** What the word card shows besides: where to see the word, and why it can't be graded. */
   async function card(word) {
-    const link = word.jmdict_id == null ? null : { label: 'Open on jiten.moe', url: `https://jiten.moe/vocabulary/${word.jmdict_id}/${word.reading_index ?? 0}` };
+    const link = word.jmdict_id == null ? null : { label: 'Open on jiten.moe', url: `https://jiten.moe/vocabulary/${word.jmdict_id}/0` };
     return { link, why: null };
   }
 
-  return { states, sync, refresh, forget, grade, add, act, card, parse, check };
+  return { states, sync, refresh, forget, grade, add, act, card, check };
 }
