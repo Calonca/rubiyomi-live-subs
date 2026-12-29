@@ -34,8 +34,32 @@ pub struct Rules {
     names: Vec<String>,
     // For each tag, the parts of speech it stands for; 0 for an inner step.
     tags: Vec<u64>,
-    // The rules that may follow each tag; the last list is for the untouched text.
-    after: Vec<Vec<u16>>,
+    // The rules that may follow each tag; the last is for the untouched text.
+    after: Vec<Follow>,
+}
+
+// Rules by the letter their ending ends in, each list in the order of the file: nearly all rules
+// fail at that letter.
+#[derive(Default)]
+struct Follow {
+    // Sorted by letter. The rules without an ending are in every list.
+    by_last: Vec<(u16, Vec<u16>)>,
+    no_ending: Vec<u16>,
+}
+
+impl Follow {
+    fn of(list: &[u16], rules: &[Rule]) -> Follow {
+        let last = |r: u16| rules[r as usize].from.last().copied();
+        let mut letters: Vec<u16> = list.iter().filter_map(|&r| last(r)).collect();
+        letters.sort_unstable();
+        letters.dedup();
+        let with = |c: Option<u16>| list.iter().copied().filter(|&r| last(r).is_none() || last(r) == c).collect();
+        Follow { by_last: letters.into_iter().map(|c| (c, with(Some(c)))).collect(), no_ending: with(None) }
+    }
+
+    fn at(&self, last: Option<u16>) -> &[u16] {
+        last.and_then(|c| self.by_last.binary_search_by_key(&c, |x| x.0).ok()).map_or(&self.no_ending, |i| &self.by_last[i].1)
+    }
 }
 
 fn tag_pos(t: &str) -> u64 {
@@ -118,15 +142,16 @@ impl Rules {
             });
         }
         out.tags = tag_names.iter().map(|t| tag_pos(t)).collect();
-        out.after = vec![Vec::new(); tag_names.len() + 1];
+        let mut after = vec![Vec::new(); tag_names.len() + 1];
         for (i, r) in out.rules.iter().enumerate() {
             if r.when != When::First {
-                out.after[r.from_tag as usize].push(i as u16);
+                after[r.from_tag as usize].push(i as u16);
             }
             if r.when != When::Later {
-                out.after[tag_names.len()].push(i as u16);
+                after[tag_names.len()].push(i as u16);
             }
         }
+        out.after = after.iter().map(|l| Follow::of(l, &out.rules)).collect();
         Some(out)
     }
 
@@ -134,15 +159,15 @@ impl Rules {
     pub fn undo(&self, s: &[u16]) -> Vec<Form> {
         let mut done: Vec<Form> = Vec::new();
         let mut now: Vec<Form> = Vec::new();
-        let first = &self.after[self.tags.len()];
-        for &r in first {
+        for &r in self.after[self.tags.len()].at(s.last().copied()) {
             self.apply(s, r, None, &mut now);
         }
         while !now.is_empty() {
             let mut next = Vec::new();
             for f in &now {
                 if f.steps <= 7 {
-                    for &r in &self.after[f.tag as usize] {
+                    let last = f.ending.last().or(s[..s.len() - f.taken].last()).copied();
+                    for &r in self.after[f.tag as usize].at(last) {
                         self.apply(s, r, Some(f), &mut next);
                     }
                 }

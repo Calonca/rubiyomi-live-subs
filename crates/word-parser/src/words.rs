@@ -15,6 +15,7 @@ use crate::pack::{ENTRY_KANA, ENTRY_OLD, Pack, REF_FOLDED, REF_KANJI, REF_RARE};
 use crate::pos::{self, Class};
 
 const NA: u16 = 0x306A;
+const SURU: [u16; 2] = [0x3059, 0x308B];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -395,7 +396,7 @@ impl Line<'_> {
                 if folded && !differs || self.l.boundary[end] >= REACH {
                     continue;
                 }
-                if !folded && s[end..].starts_with(&[0x3059, 0x308B]) && self.l.boundary[(end + 2).min(len)] < REACH {
+                if !folded && s[end..].starts_with(&SURU) && self.l.boundary[(end + 2).min(len)] < REACH {
                     self.suru(i, end + 2, end - i, w, None, 0, &mut out);
                 }
                 if let Some(key) = pack.ends(w) {
@@ -467,6 +468,12 @@ impl Line<'_> {
         for &x in &f.ending {
             full = full.and_then(|w| pack.step(w, x));
         }
+        let key = full.and_then(|w| pack.ends(w));
+        // 勉強しました: a noun that する makes a verb of. JMdict has only the noun.
+        let suru = f.pos & pos::bits(&["vs-i"]) != 0 && stem > 0 && f.ending == SURU;
+        if key.is_none() && !suru {
+            return;
+        }
         let chain = self.p.rules.chain(f);
         let outer = *chain.last().unwrap_or(&"");
         // A bare stem is a word only where speech cut the rest off (やばっ).
@@ -479,7 +486,7 @@ impl Line<'_> {
         let potential = chain.contains(&"potential");
         let steps = chain.iter().filter(|n| !n.starts_with('(')).count() as i32;
         let cost = |entry: u32, flags: u8, pos: u64| self.entry_cost(i, end, entry, flags, pos, Some(stem), potential) + c.undone * steps;
-        if let Some(key) = full.and_then(|w| pack.ends(w)) {
+        if let Some(key) = key {
             for r in pack.refs(key) {
                 let p = pack.pos(r.entry);
                 // できる is a verb of its own, and だろう and でしょう are words of their own.
@@ -489,8 +496,7 @@ impl Line<'_> {
                 }
             }
         }
-        // 勉強しました: a noun that する makes a verb of. JMdict has only the noun.
-        if f.pos & pos::bits(&["vs-i"]) != 0 && stem > 0 && text(&f.ending) == "する" {
+        if suru {
             self.suru(i, end, stem, w, Some((end, k)), steps, out);
         }
     }
