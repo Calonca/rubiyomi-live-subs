@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/build-dict", "crates/rubiyomi-words", "crates/words-wasm"]
+members = ["crates/build-dict", "crates/rubiyomi-words", "crates/word-parser", "crates/word-parser-tools", "crates/words-wasm"]
 
 [workspace.package]
 version = "0.1.1"
