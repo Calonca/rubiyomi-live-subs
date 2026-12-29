@@ -77,7 +77,7 @@ dependencies = [
 
 [[package]]
 name = "rubiyomi-words"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -195,11 +195,11 @@ dependencies = [
 
 [[package]]
 name = "word-parser"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "word-parser-tools"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "word-parser",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "words-wasm"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "lzma-rs",
  "rubiyomi-words",
