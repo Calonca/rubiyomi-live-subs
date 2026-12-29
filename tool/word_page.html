@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Word finder</title>
+<style>
+  :root { color-scheme: light dark; --a: light-dark(#d9e7fb, #26405f); --b: light-dark(#fde6c8, #5a431f); --dim: light-dark(#667, #99a); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 800px; margin: 24px auto; padding: 0 16px; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 18px; padding: 8px; }
+  h2 { font-size: 16px; margin: 16px 0 4px; } h2 small { color: var(--dim); font-weight: normal; }
+  .line { font-size: 22px; line-height: 1.9; margin: 0; min-height: 1em; }
+  .w { background: var(--a); border-radius: 4px; padding: 2px 1px; cursor: pointer; border: 0; font: inherit; color: inherit; }
+  .w.odd { background: var(--b); } .w[aria-pressed=true] { outline: 2px solid; }
+  .card { border-top: 1px solid var(--dim); margin-top: 16px; padding-top: 8px; min-height: 12em; }
+  .card b { font-size: 24px; font-weight: normal; } .dim { color: var(--dim); } ol { margin: 8px 0; padding-left: 24px; }
+</style>
+<h1 style="font-size:20px">Word finder</h1>
+<label for="text">Japanese text</label>
+<textarea id="text" rows="4">食べさせられなかったんだよね。
+わ、わたしがやっちゃったのかな？
+彼は東京で3人の友達と勉強していました。
+全然知らんかった。すごーい！</textarea>
+<h2>Words <small id="note">loading</small></h2>
+<div id="out" lang="ja"></div>
+<div id="card" class="card" aria-live="polite"></div>
+<script type="module">
+  const [text, out, card, note] = ['text', 'out', 'card', 'note'].map((id) => document.getElementById(id));
+  const make = (tag, cls, content) => Object.assign(document.createElement(tag), { className: cls || '', textContent: content || '' });
+  const worker = new Worker('/words_worker.js', { type: 'module' });
+  const waiting = new Map();
+  let last = 0;
+  worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); data.error === undefined ? w.resolve(data.result) : w.reject(new Error(data.error)); };
+  const ask = (op, args) => new Promise((resolve, reject) => { waiting.set(++last, { resolve, reject }); worker.postMessage({ id: last, op, args }); });
+
+  function show(button, w, part) {
+    for (const b of out.querySelectorAll('.w')) b.setAttribute('aria-pressed', b === button);
+    card.replaceChildren(make('b', '', w.spelling), make('span', 'dim', ` ${w.reading}`));
+    card.append(make('div', 'dim', [part, ...w.inflection].join(' › ')), make('div', 'dim', [...w.pos, `JMdict ${w.jmdict_id}`].join(', ')));
+    const list = make('ol');
+    list.append(...w.meanings.map((m) => make('li', '', m)));
+    card.append(list);
+  }
+
+  let turn = 0;
+  async function draw() {
+    const mine = ++turn;
+    await ready;
+    const lines = text.value.split('\n');
+    const started = performance.now();
+    const found = await ask('words', { texts: lines });
+    if (mine !== turn) return;
+    note.textContent = `${(performance.now() - started).toFixed(1)} ms`;
+    out.replaceChildren(...lines.map((line, i) => {
+      const row = make('p', 'line');
+      let at = 0;
+      found[i].forEach((w, k) => {
+        row.append(line.slice(at, w.start));
+        at = w.start + w.len;
+        const part = line.slice(w.start, at);
+        const b = make('button', `w${k % 2 ? ' odd' : ''}`, part);
+        b.onclick = () => show(b, w, part);
+        row.append(b);
+      });
+      row.append(line.slice(at));
+      return row;
+    }));
+  }
+  const ready = (async () => {
+    if (!(await ask('has'))) await ask('unpack');
+    await ask('load');
+  })();
+  ready.catch((e) => { note.textContent = e.message; });
+  text.oninput = draw;
+  draw();
+</script>
+</html>
