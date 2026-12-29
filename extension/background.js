@@ -15,7 +15,8 @@ import { pageFullscreen } from './fullscreen.js';
 import { DEFAULT_MODEL_ID } from './model_cache.js';
 import { closeOffscreenPage, hasOffscreenPage, withOffscreenPage } from './offscreen_page.js';
 import { explain } from './problems.js';
-import { onWords, stampWords, wordSettings } from './words/service.js';
+import { onWords, stampWords } from './words/service.js';
+import { forgetOld } from './dict_store.js';
 
 const spokenLang = async () => (await loadConfig()).lang;
 
@@ -34,7 +35,7 @@ function sendCaption(tabId, msg) {
     return;
   }
   captionChain = captionChain
-    .then(() => stampWords(msg, { offscreen: toOffscreen, lang: spokenLang, tab: tabId, send: (m) => sendToTabSafe(tabId, m) }))
+    .then(() => stampWords(msg, { lang: spokenLang, tab: tabId, send: (m) => sendToTabSafe(tabId, m) }))
     .then((m) => sendToTabSafe(tabId, m), () => sendToTabSafe(tabId, msg));
 }
 
@@ -184,6 +185,8 @@ chrome.runtime.onStartup.addListener(registerAheadHook);
 registerAheadHook();
 // Left over from a setting that is gone.
 chrome.runtime.onInstalled.addListener(() => chrome.storage.local.remove('subsOffsetMs'));
+// Dictionaries that versions before this one unpacked.
+chrome.runtime.onInstalled.addListener(() => { forgetOld().catch(() => {}); });
 
 async function sendToTabSafe(tabId, msg) {
   if (tabId == null) return;
@@ -284,9 +287,8 @@ async function handleStartCapture(msg) {
   if (before) await chrome.storage.local.remove(HEARD_KEY).catch(() => {});
   heardJapanese = false;
 
-  // Japanese subtitles get their words: the dictionaries are unpacked and loaded now, ahead
+  // Japanese subtitles get their words: the dictionary is unpacked and loaded now, ahead
   // of the first line.
-  // (With jpdb.io or jiten.moe too: lines are drawn with the offline words first.)
   // On "Automatic" only if the subtitles before had Japanese lines; otherwise the first Japanese
   // line does it (offscreen.js).
   if (config.lang === 'ja' || (config.lang === 'auto' && before)) {

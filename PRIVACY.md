@@ -1,6 +1,6 @@
 # Privacy of Rubiyomi Live Subs
 
-*Last changed on 27 December 2026.*
+*Last changed on 29 December 2026.*
 
 The people who make this extension collect nothing. There is no account, no statistics, no
 advertising and no server of ours. The extension listens to a tab only after you press
@@ -9,9 +9,10 @@ advertising and no server of ours. The extension listens to a tab only after you
 ## What stays on your computer
 
 - **The sound.** Your own graphics card turns it into text. It is never recorded or sent.
-- **The subtitles**, unless you choose one of the online services below. They are kept in the
-  memory of the page, and are gone when you close or reload it. Subtitles in other languages than
-  Japanese are never sent anywhere. On **Automatic**, only a line with kana counts as Japanese here.
+- **The subtitles.** The words in them are found on your computer. What a flashcard service gets, if you
+  choose one, is in the table below. They are kept in the memory of the page, and are gone when you
+  close or reload it. Subtitles in other languages than Japanese are never sent anywhere. On
+  **Automatic**, only a line with kana counts as Japanese here.
 - **What you watch.** The popup shows the site and the title of the tab, and does not keep them. The
   extension sends neither the title nor the address of a page.
 
@@ -20,20 +21,20 @@ advertising and no server of ours. The extension listens to a tab only after you
 | To | When | What |
 |---|---|---|
 | Hugging Face | At the first start, or when you press Download | A request for the speech file. As with every download, the server sees your internet address. |
-| jpdb.io as the dictionary | While Japanese subtitles run, after you agree | Every finished line, also lines prepared ahead, and sometimes a line that is still being spoken, but no line of a video with copy protection. Your access key. |
 | jpdb.io as the flashcard app | After you agree | Your access key, to read your decks. When you grade, add or mark a word: the word and your choice. The subtitle line goes with a word you add, and with a word you mark that is in none of your decks. |
-| jiten.moe as the dictionary | While Japanese subtitles run, after you agree | Every finished line, also lines prepared ahead, but no line of a video with copy protection. Your access key. |
 | jiten.moe as the flashcard app | After you agree | Your access key, to read your cards. While Japanese subtitles run, except for a video with copy protection: the words in them, as numbers of dictionary entries, to give them their colours. When you grade, add or mark a word: the word and your choice, and the subtitle line if the word is not one of your cards yet. |
 | WaniKani | When you choose it and save your access key | Your access key, to read its word list and your progress. Your reviews, when you press Correct or Wrong. No subtitle lines. |
 | Anki | When you choose it | Goes to the AnkiConnect address in the popup, normally on this computer. A card you add holds the word, its reading and meanings, and the subtitle line. Anki may copy your cards to its own service, if you set that up in Anki. |
 
-You agree in the popup, separately for the dictionary and the flashcard app. Before that, nothing in
-your subtitles is sent, also if you had chosen the service in an older version. When you change back,
-sending stops at once.
+For jpdb.io and jiten.moe you agree in the popup. Before that, no word of your subtitles is sent to them,
+also if you had chosen the service in an older version. When you change back, sending stops at once.
+
+Older versions could also send whole subtitle lines to jpdb.io or jiten.moe to find the words in them.
+This version cannot, whatever was chosen there.
 
 **Videos with copy protection.** From the moment the extension finds the protection until the page is
-loaded again, no subtitle of that tab is sent by itself. The built-in dictionary finds the words. Only
-when you grade, add or mark a word, that word and its line can be sent, as in the table.
+loaded again, nothing of that tab's subtitles is sent by itself. Only when you grade, add or mark a
+word, that word and its line can be sent, as in the table.
 
 The extension cannot look into a player that a page embeds from another website. If the page permits
 that player to use copy protection, it is treated as protected while it is on the page, also when its
@@ -72,7 +73,7 @@ All of it is in your Chrome profile on this computer. It is not copied to your o
 | Stored | How to delete it |
 |---|---|
 | The speech file | Settings, Speech model, **Remove** |
-| Access keys and the cards read with them | Words and flashcards, **Remove** next to the key |
+| Access keys and the cards read with them | Words and flashcards: choose the service, then **Remove** next to the key |
 | Your settings, whether the last subtitles had Japanese lines, the size and position of the subtitles, the names and states of your Anki cards, and the unpacked dictionary | Remove the extension from Chrome |
 
 Removing the extension deletes everything it stored. Access keys are stored without encryption, and

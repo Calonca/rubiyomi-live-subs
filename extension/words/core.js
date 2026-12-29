@@ -1,4 +1,4 @@
-// The parts of crates/rubiyomi-words the service worker uses (no dictionary: only the
+// The parts of crates/rubiyomi-words the service worker uses (no word finding: only the
 // helpers), loaded the first time a Japanese word needs them.
 
 import init, * as core from '../vendor/words/words_wasm.js';

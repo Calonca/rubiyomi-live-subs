@@ -6,16 +6,17 @@
 #
 # engine  the speech engine's WebAssembly (podman, Emscripten)
 # words   the word finder's WebAssembly (podman, Rust)
-# dict    the newest JMdict and IPADIC, as the word finder reads them (podman, Rust)
+# dict    the newest JMdict, and SudachiDict, as the word finder reads them (podman, Rust)
 # files   shaders, small models, notices
 # zip     the package to load or upload
 #
 # Nothing is installed on this computer. The Rust steps keep a container named live-subs-build
-# (remove it with: podman rm -f live-subs-build).
+# (remove it with: podman rm -f live-subs-build). It belongs to the folder it was made in: for
+# another checkout set BUILD_BOX to another name.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
-box=live-subs-build
+box=${BUILD_BOX:-live-subs-build}
 
 rust() {
     if ! podman container exists "$box"; then
@@ -42,35 +43,20 @@ words() {
             done >extension/LICENCES-RUST.txt'
 }
 
-# JMdict's licence asks for regular updates: every build takes the newest weekly release of
-# jmdict-simplified (JMDICT=3.6.2+20261221203755 picks one).
+# JMdict's licence asks for regular updates: a build takes the newest one, at most a day old.
 dict() {
-    local api=https://api.github.com/repos/scriptin/jmdict-simplified/releases
-    mkdir -p target/dict extension/dict
-    if [ -n "${JMDICT:-}" ]; then api+=/tags/${JMDICT/+/%2B}; else api+=/latest; fi
-    curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "$api" >target/dict/release.json
-    read -r version url sha < <(python3 - <<'PY'
-import json
-r = json.load(open('target/dict/release.json'))
-a = next(a for a in r['assets'] if a['name'].startswith('jmdict-eng-3') and a['name'].endswith('.json.tgz'))
-print(r['tag_name'], a['browser_download_url'], a['digest'].removeprefix('sha256:'))
-PY
-    )
-    curl -fsSL -o target/dict/jmdict.tgz "$url"
-    echo "$sha  target/dict/jmdict.tgz" | sha256sum -c --quiet
-    rm -rf target/dict/json && mkdir target/dict/json
-    tar -xzf target/dict/jmdict.tgz -C target/dict/json
+    local data=target/dict/data
+    mkdir -p "$data" extension/dict
+    find "$data" -maxdepth 1 \( -name 'JMdict_e*' -o -name 'examples.utf*' \) -mtime +0 -delete
+    tool/word_parser_data.sh "$data"
+    rm -f extension/dict/*
     rust '
-        cd target/dict
-        LINDERA_BUILD_DICTIONARY_CACHE_DIR=$PWD/lindera cargo build --locked --release -p build-dict
-        rm -f jmdict.sqlite
-        ../release/build-dict json/*.json jmdict.sqlite >date
-        ipadic=$(dirname "$(find lindera -name dict.words | head -1)")
-        tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf ipadic.tar -C "$ipadic" $(ls "$ipadic")
-        for f in jmdict.sqlite ipadic.tar; do xz -9e -T2 -c $f >../../extension/dict/$f.xz; done'
-    python3 - "$version" "$(cat target/dict/date)" <<'PY'
+        cargo build --locked --release -p word-parser-tools --bin build-words
+        target/release/build-words target/dict/data target/dict/words.pack >target/dict/date
+        xz -9e -T2 -c target/dict/words.pack >extension/dict/words.pack.xz'
+    python3 - "$(cat target/dict/date)" "$(cat $data/sudachi_version)" "$(sha256sum target/dict/words.pack | cut -c1-16)" <<'PY'
 import json, sys
-json.dump({'format': 1, 'ipadic': '2.7.0-20250920', 'jmdict': sys.argv[1], 'jmdict_date': sys.argv[2],
+json.dump({'jmdict_date': sys.argv[1], 'sudachi': sys.argv[2], 'words': sys.argv[3],
            'jmdict_licence': 'CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/'},
           open('extension/dict/version.json', 'w'), indent=2)
 PY

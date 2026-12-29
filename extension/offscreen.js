@@ -17,8 +17,8 @@ import { whenIdle } from './offscreen_page.js';
 // Rubiyomi's word finder, loaded only when a Japanese line asks for its words.
 const wordsEngine = () => import('./words_engine.js');
 
-// Japanese lines leave here with their words (offline, ~1-2 ms), so the page draws them in
-// colour from the first frame. Only once the dictionaries are loaded: before that the lines go
+// Japanese lines leave here with their words (~1-2 ms), so the page draws them in
+// colour from the first frame. Only once the dictionary is loaded: before that the lines go
 // as they are and the page asks for their words itself. In order: one chain for all.
 let isJapanese = globalThis.__rubiyomiJapanese.judge(); // a new one for every start
 let wordsMod = null;
@@ -49,7 +49,7 @@ async function withWords(msg) {
     return msg;
   }
   try {
-    const results = await wordsMod.parseOffline(texts);
+    const results = await wordsMod.parse(texts);
     const words = {};
     texts.forEach((t, i) => { words[t] = results[i] || []; });
     return { ...msg, words };
@@ -417,16 +417,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return engineWorker ? workerRpc('CONTROL', { hold: msg.hold, reset: msg.reset, flush: msg.flush }) : { ok: false };
       case 'OFFSCREEN_CLEAR_CACHE':
         return workerRpc('CLEAR_CACHE');
-      case 'OFFSCREEN_WORDS_PARSE': {
-        const engine = await wordsEngine();
-        const results = msg.mode === 'jpdb' ? await engine.parseJpdb(msg.texts, msg.key) : await engine.parseOffline(msg.texts);
-        return { ok: true, results };
-      }
-      case 'OFFSCREEN_WORD_AT':
-        return { ok: true, word: await (await wordsEngine()).wordAt(msg.text, msg.at) };
+      case 'OFFSCREEN_WORDS_PARSE':
+        return { ok: true, results: await (await wordsEngine()).parse(msg.texts) };
       case 'OFFSCREEN_WORDS_WARM':
         wordsMod = await wordsEngine();
         return { ok: true, status: await wordsMod.warmUp() };
+      case 'OFFSCREEN_WORDS_MEMORY':
+        return { ok: true, bytes: await (await wordsEngine()).finderMemory() };
       case 'OFFSCREEN_WORDS_STATUS':
         return { ok: true, status: (await wordsEngine()).wordsStatus() };
       default:

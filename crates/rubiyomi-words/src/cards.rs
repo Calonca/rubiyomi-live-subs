@@ -104,6 +104,10 @@ pub struct JpdbIds {
     pub sid: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct WordKey(pub String);
+// What a card is found by.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Word {
+    pub spelling: String,
+    pub reading: String,
+    pub jmdict_id: Option<u32>,
+}

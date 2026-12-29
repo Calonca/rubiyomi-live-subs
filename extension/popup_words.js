@@ -1,6 +1,6 @@
-// popup_words.js — the words screen: the dictionary, the flashcard app, their keys, and the
-// user's agreement before a subtitle leaves the computer. words/service.js holds everything back
-// until `agreed` names the service chosen, so nothing here can send by mistake.
+// popup_words.js — the words screen: the flashcard app, its key, and the user's agreement before a
+// word leaves the computer. words/service.js holds everything back until `agreed` names the
+// service chosen, so nothing here can send by mistake.
 
 import { ask, show } from './popup.js';
 
@@ -8,9 +8,8 @@ const KEY = 'wordsSettings';
 const $ = (id) => document.getElementById(id);
 
 const DEFAULTS = {
-  parse: 'offline',
   cards: 'none',
-  agreed: { parse: null, cards: null },
+  agreed: { cards: null },
   jpdbKey: '',
   jpdbDeck: null,
   jitenKey: '',
@@ -31,8 +30,9 @@ let settings = structuredClone(DEFAULTS);
 let ankiAnswers = true; // false: show the address and key
 
 async function load() {
-  const got = (await chrome.storage.local.get(KEY))[KEY] || {};
-  settings = { ...DEFAULTS, ...got, agreed: { ...DEFAULTS.agreed, ...got.agreed }, anki: { ...DEFAULTS.anki, ...got.anki } };
+  // `finder`, `parse` and its agreement are of versions that had other dictionaries.
+  const { finder, parse, ...got } = (await chrome.storage.local.get(KEY))[KEY] || {};
+  settings = { ...DEFAULTS, ...got, agreed: { cards: got.agreed?.cards ?? null }, anki: { ...DEFAULTS.anki, ...got.anki } };
 }
 
 async function save(partial) {
@@ -48,28 +48,21 @@ function showError(message) {
 
 // ---- the agreement -----------------------------------------------------------------------------
 
-/** What still waits for the user's agreement: 'parse' (the dictionary), 'cards', or null. */
-function waiting() {
-  if (settings.parse !== 'offline' && settings.agreed.parse !== settings.parse) return 'parse';
-  if (['jpdb', 'jiten'].includes(settings.cards) && settings.agreed.cards !== settings.cards) return 'cards';
-  return null;
-}
+/** Whether the flashcard app still waits for the user's agreement. */
+const waiting = () => ['jpdb', 'jiten'].includes(settings.cards) && settings.agreed.cards !== settings.cards;
 
-function renderConsent(what) {
-  const name = NAMES[settings[what]];
-  const [title, text, no] = what === 'parse'
-    ? [`Subtitle lines will be sent to ${name}`, `${name} finds the words in them. Every Japanese line is sent while subtitles run, including lines prepared in advance. The sound is never sent.`, 'Use the built-in dictionary']
-    : settings.cards === 'jiten'
-      ? [`Words from your subtitles will be sent to ${name}`, 'This is how they get their colours. When you grade, add, or mark a word, its subtitle line can also be sent.', "Don't use a flashcard app"]
-      : [`Words you grade, add or mark will be sent to ${name}`, 'The subtitle line of the word can also be sent.', "Don't use a flashcard app"];
+function renderConsent() {
+  const name = NAMES[settings.cards];
+  const [title, text] = settings.cards === 'jiten'
+    ? [`Words from your subtitles will be sent to ${name}`, 'This is how they get their colours. When you grade, add, or mark a word, its subtitle line can also be sent.']
+    : [`Words you grade, add or mark will be sent to ${name}`, 'The subtitle line of the word can also be sent.'];
   $('consentTitle').textContent = title;
   $('consentText').textContent = text;
-  $('consentNo').textContent = no;
 }
 
 // ---- keys --------------------------------------------------------------------------------------
 
-function keyField(place, service, label) {
+function keyField(place, service) {
   place.hidden = !service;
   if (place.dataset.service !== (service || '')) {
     place.dataset.service = service || '';
@@ -77,7 +70,7 @@ function keyField(place, service, label) {
     if (service) {
       const field = document.createElement('label');
       field.className = 'field';
-      field.innerHTML = '<span></span><span class="keyed"><input type="password" spellcheck="false" placeholder="From your account settings"><button type="button" class="mini"></button></span>';
+      field.innerHTML = '<span>Access key</span><span class="keyed"><input type="password" spellcheck="false" placeholder="From your account settings"><button type="button" class="mini"></button></span>';
       const note = document.createElement('p');
       note.className = 'small note';
       const input = field.querySelector('input');
@@ -103,7 +96,6 @@ function keyField(place, service, label) {
       show();
     }
   }
-  if (service) place.querySelector('.field > span').textContent = label;
 }
 
 async function saveKey(service, key, input, note) {
@@ -149,18 +141,16 @@ function fill(select, values, chosen, empty) {
 }
 
 function render() {
-  const what = waiting();
-  const { parse, cards } = settings;
-  $('wordsValue').textContent = what ? 'Needs your OK' : NAMES[cards];
-  $('wordsValue').className = what ? 'live' : '';
-  $('consent').hidden = !what;
-  $('wordsForm').hidden = Boolean(what);
-  if (what) renderConsent(what);
+  const asking = waiting();
+  const { cards } = settings;
+  $('wordsValue').textContent = asking ? 'Needs your OK' : NAMES[cards];
+  $('wordsValue').className = asking ? 'live' : '';
+  $('consent').hidden = !asking;
+  $('wordsForm').hidden = asking;
+  if (asking) renderConsent();
 
-  $('parseSelect').value = parse;
   $('cardsSelect').value = cards;
-  keyField($('cardsKey'), KEYED[cards] ? cards : null, 'Access key');
-  keyField($('parseKey'), parse !== 'offline' && parse !== cards ? parse : null, KEYED[cards] ? `Access key for ${NAMES[parse]}` : 'Access key');
+  keyField($('cardsKey'), KEYED[cards] ? cards : null);
   $('jpdbDeckRow').hidden = cards !== 'jpdb' || !settings.jpdbKey;
   $('ankiConnection').hidden = cards !== 'anki' || ankiAnswers;
   $('ankiFields').hidden = cards !== 'anki' || !ankiAnswers;
@@ -226,14 +216,14 @@ async function ankiFields() {
 async function status() {
   const r = await ask({ type: 'words-status' });
   if (!r.ok) return;
-  $('protectedNote').hidden = !r.isProtected;
-  $('protectedNote').textContent = `${r.isProtected === 'maybe' ? 'This page embeds a player that may be copy-protected' : 'This video is copy-protected'}, so its subtitles are looked up on this computer.`;
+  $('protectedNote').hidden = !r.isProtected || settings.cards !== 'jiten' || waiting();
+  $('protectedNote').textContent = `${r.isProtected === 'maybe' ? 'This page embeds a player that may be copy-protected' : 'This video is copy-protected'}, so jiten.moe is not asked for the colours of its words.`;
   const e = r.engine;
   $('dictStatus').textContent = e?.state === 'ready'
-    ? `Built-in dictionary: JMdict of ${e.version?.jmdict_date || 'unknown date'}, IPADIC ${e.version?.ipadic || ''}`
+    ? `Dictionary: JMdict of ${e.version.jmdict_date}, SudachiDict ${e.version.sudachi}`
     : e?.state === 'error'
-      ? `Built-in dictionary: ${e.error}`
-      : 'The built-in dictionary is unpacked when Japanese subtitles start. It uses 95 MB.';
+      ? `Dictionary: ${e.error}`
+      : 'The dictionary is unpacked when Japanese subtitles start. It uses 37 MB.';
   const s = r.sync;
   const busy = Boolean(s && !s.error && !s.at);
   $('syncBtn').firstElementChild.textContent = busy ? `Updating, ${s.done} of ${s.total}` : 'Update word colours';
@@ -253,18 +243,16 @@ async function start() {
 
   $('toWords').addEventListener('click', () => { show('words'); void connect(); void status(); });
   // Another choice takes the agreement for the one before back.
-  $('parseSelect').addEventListener('change', () => save({ parse: $('parseSelect').value, agreed: { parse: null } }));
   $('cardsSelect').addEventListener('change', async () => {
     ankiAnswers = true;
     await save({ cards: $('cardsSelect').value, agreed: { cards: null } });
     await connect();
   });
   $('consentYes').addEventListener('click', async () => {
-    const what = waiting();
-    await save({ agreed: { [what]: settings[what] } });
+    await save({ agreed: { cards: settings.cards } });
     await connect();
   });
-  $('consentNo').addEventListener('click', () => save(waiting() === 'parse' ? { parse: 'offline', agreed: { parse: null } } : { cards: 'none', agreed: { cards: null } }));
+  $('consentNo').addEventListener('click', () => save({ cards: 'none', agreed: { cards: null } }));
 
   $('jpdbDeckSelect').addEventListener('change', () => {
     const o = $('jpdbDeckSelect').selectedOptions[0];

@@ -4,9 +4,10 @@ the services with made-up cards. Every other address is blocked, so nothing real
 
 Checks: what their answers are read as; words coloured by card or stage, and coloured again
 when a state changes; the word card's link, buttons and reasons; what a grade, an added card
-and a review send; captions split by jiten.moe; the key goes to its own service only; no line and no word leaves before
-the user agrees in the popup, and none after changing back; on a page with copy protection
-(Chrome's own Clear Key) only what the user clicks is sent.
+and a review send; the key goes to its own service only; no word leaves before the user agrees in
+the popup, and none after changing back; no subtitle line is ever sent by itself, also with
+settings from versions where jpdb.io or jiten.moe could find the words; on a page with copy
+protection (Chrome's own Clear Key) only what the user clicks is sent.
 
     python3 tool/test_services.py [screenshot-dir]
 Needs openssl for the stand-ins' certificate and ffmpeg for the test video.
@@ -152,8 +153,14 @@ def page_server():
 BY_ITSELF = ('parse', 'reader/parse', 'reader/lookup-vocabulary')
 
 
-def protected_pages(b, ext, ev, store, holding, words):
+def protected_pages(b, ext, ev, store, holding, words, reload):
     media = make_media()
+    ids = iter(range(9_000_000, 9_999_999))
+
+    def fresh():
+        """A word that was never asked for, beyond the end of the line."""
+        return {**words[0], 'start': 999, 'spelling': f'語{(n := next(ids))}', 'jmdict_id': n}
+    looked_up = lambda w: any(c[1] == 'reader/lookup-vocabulary' and w['jmdict_id'] in [i for i, _ in c[2]['words']] for c in calls['jiten'])  # noqa: E731
     base, elsewhere = (f'http://127.0.0.1:{serve(media)}' for _ in range(2))  # two origins
     by_itself = lambda name: [c for c in calls[name] if c[1] in BY_ITSELF]  # noqa: E731
 
@@ -166,8 +173,8 @@ def protected_pages(b, ext, ev, store, holding, words):
         p.inject(hook=True)
         p.send({'type': 'OVERLAY_SHOW', 'state': 'running'})
 
-    def say(p, text, w=words):
-        found = {text: w}
+    def say(p, text, *more):
+        found = {text: [*words, *more]}
         for m in ({'type': 'SUBTITLE_UPDATE', 'isFinal': False, 'committed': text[:-1], 'partial': text[-1:]},
                   {'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': text},
                   {'type': 'AHEAD_UPDATE', 'piece': 1, 'lines': [{'text': text, 's': 1, 'e': 2}]}):
@@ -227,23 +234,25 @@ def protected_pages(b, ext, ev, store, holding, words):
     WORDS = "[...document.getElementById('cohere-live-sub-host').shadowRoot.querySelectorAll('.rw-word')]"
     CARD = "document.querySelector('.rubiyomi-word-card')?.shadowRoot.querySelector('.card')"
     for name in ('jpdb', 'jiten'):
-        settings = {'parse': name, 'cards': name, 'agreed': {'parse': name, 'cards': name}, f'{name}Key': f'made-up-{name}', 'jpdbDeck': {'id': '1', 'name': 'Deck'}}
+        settings = {'cards': name, 'agreed': {'cards': name}, f'{name}Key': f'made-up-{name}', 'jpdbDeck': {'id': '1', 'name': 'Deck'}}
         store(**settings)
         assert ev("chrome.runtime.sendMessage({ type: 'words-sync' })")['ok']
+        reload()  # the popup reads the settings when it opens
 
         # The video holds its keys before Start. Before the page has said anything, nothing is sent either.
         p = open_tab('fmt=file&eme=first')
         p.tab = ev(f"chrome.tabs.query({{}}).then(ts => ts.filter(t => t.url === {json.dumps(p.url)}).pop().id)")
-        say(p, LINE)
+        w = fresh()
+        say(p, LINE, w)
         start(p)
-        say(p, LINE)
-        assert '待つ' in ask(p, LINE), 'the built-in words'
+        say(p, LINE, w)
+        assert '待つ' in ask(p, LINE), 'the words'
         colours = wait(lambda: p.pev(f'Object.fromEntries({WORDS}.map(s => [s.textContent, s.dataset.state || null]))'), 'the words')
         time.sleep(6)  # longer than the pauses between two calls
         assert not by_itself(name) and not holding(name, LINE), calls[name]
         # The saved card, and a word without one: jiten.moe was not asked for its state.
         assert colours['下人'] == 'learning' and colours['待っていた'] == 'not-in-deck', colours
-        assert note(p) == 'This video is copy-protected, so its subtitles are looked up on this computer.'
+        assert note(p) == (None if name == 'jpdb' else 'This video is copy-protected, so jiten.moe is not asked for the colours of its words.')
         with open(os.path.join(OUT, f'popup-protected-{name}.png'), 'wb') as f:
             f.write(base64.b64decode(b.call('Page.captureScreenshot', {'format': 'png'}, session_id=ev.session)['data']))
 
@@ -263,60 +272,61 @@ def protected_pages(b, ext, ev, store, holding, words):
             assert any(sent in json.dumps(c) for c in calls[name][before:]), calls[name][before:]
         assert holding(name, LINE), calls[name]
 
-        # Another tab, not protected: sent as before.
+        if name == 'jpdb':  # it is never asked for colours while subtitles run
+            b.call('Target.closeTarget', {'targetId': p.target})
+            print('jpdb: with copy protection only the click was sent')
+            continue
+
+        # Another tab, not protected: its words get their colours.
         q = open_tab('fmt=file')
         start(q)
         assert note(q) is None
         note(None)
         store(**settings)
-        say(q, '雨が止む。')
-        wait(lambda: holding(name, '雨が止む'), 'the line of the other tab', timeout=8)
-        if name == 'jpdb':
-            ask(q, '雨が降る')
-            assert holding(name, '雨が降る'), calls[name]
-        else:
-            wait(lambda: [c for c in calls[name] if c[1] == 'reader/lookup-vocabulary'], 'the colours of the other tab', timeout=12)
-        # The next line waits a second. The protection shows meanwhile: it must not go.
-        store(**settings)
-        say(q, '門が開く。')
-        wait(lambda: holding(name, '門が開く'), 'the first line', timeout=8)
-        say(q, '門が閉まる。')
+        w = fresh()
+        say(q, '雨が止む。', w)
+        wait(lambda: looked_up(w), 'the colours of the other tab', timeout=12)
+        # The next words wait some seconds. The protection shows meanwhile: they must not go.
+        w = fresh()
+        say(q, '門が閉まる。', w)
         q.pev("void useKeys(document.getElementById('v'))")
         wait(lambda: q.iev('window.__rubiyomiAheadTap.isProtected()'), 'the protection')
         n = len(by_itself(name))
-        ask(q, '門の前')
-        say(q, '門の外。')
+        say(q, '門の外。', fresh())
         time.sleep(7)
-        assert len(by_itself(name)) == n and not holding(name, '門が閉まる', '門の外', '門の前'), calls[name]
+        assert len(by_itself(name)) == n and not looked_up(w), calls[name]
 
         # Loaded again without keys: the user's choice counts again.
         b.call('Page.reload', session_id=q.page)
         time.sleep(1)
         wait(lambda: q.pev('window.fed === true'), 'the video')
-        say(q, '門の中。')
-        time.sleep(2)
-        assert not holding(name, '門の中'), calls[name]
+        w = fresh()
+        say(q, '門の中。', w)
+        time.sleep(6)
+        assert not looked_up(w), calls[name]
         start(q)
-        say(q, '門の上。')
-        wait(lambda: holding(name, '門の上'), 'a line after loading again', timeout=8)
+        w = fresh()
+        say(q, '門の上。', w)
+        wait(lambda: looked_up(w), 'the colours after loading again', timeout=8)
 
         # A player of another origin in the page. A small one does not count while the page's own video plays.
         embed(q, 'encrypted-media', 300, 250)
         own_video(q, True)
         assert answer_of(q) is False
-        say(q, '下の門。')
-        wait(lambda: holding(name, '下の門'), 'a line beside a small frame', timeout=8)
+        w = fresh()
+        say(q, '下の門。', w)
+        wait(lambda: looked_up(w), 'the colours beside a small frame', timeout=8)
         embed(q, 'encrypted-media', 640, 360, '/?fmt=file&eme=first')
         own_video(q, False)
         assert answer_of(q) == 'maybe'
         time.sleep(6)  # what was allowed until now has gone
         n = len(by_itself(name))
-        say(q, '上の門。')
-        ask(q, '外の門')
-        assert note(q) == 'This page embeds a player that may be copy-protected, so its subtitles are looked up on this computer.'
+        say(q, '上の門。', fresh())
+        assert note(q) == 'This page embeds a player that may be copy-protected, so jiten.moe is not asked for the colours of its words.'
         note(None)
         time.sleep(5)
-        assert len(by_itself(name)) == n and not holding(name, '上の門', '外の門'), calls[name]
+        assert len(by_itself(name)) == n, calls[name]
+        assert not holding(name, '雨が止む', '門の', '門が', 'の門'), calls[name]
         for t in (p, q):
             b.call('Target.closeTarget', {'targetId': t.target})
         print(f'{name}: with copy protection only the click was sent; other tabs as before')
@@ -371,19 +381,19 @@ def main():
         ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['japanese.js', 'words_ui.js', 'subs_cache.js', 'ahead_tap.js', 'ahead_file.js', 'content.js'] }}).then(() => true)")
         ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['ahead_hook.js'], world: 'MAIN' }}).then(() => true)")
         ev("chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'test' }).then(() => true)")
-        words = ev(f"chrome.runtime.sendMessage({{ type: 'OFFSCREEN_WORDS_PARSE', texts: [{json.dumps(LINE)}], mode: 'offline' }}).then(r => r.results[0])")
+        words = ev(f"chrome.runtime.sendMessage({{ type: 'OFFSCREEN_WORDS_PARSE', texts: [{json.dumps(LINE)}] }}).then(r => r.results[0])")
         IDS.update({w['spelling']: w['jmdict_id'] for w in words if w['jmdict_id']})
-        print('offline words:', ' '.join(f"{w['spelling']}[{w['reading']}]" for w in words))
+        print('words:', ' '.join(f"{w['spelling']}[{w['reading']}]" for w in words))
         assert '下人' in IDS and '待つ' in IDS, IDS
 
         def use(**settings):
-            settings['agreed'] = {k: settings.get(k) for k in ('parse', 'cards')}
+            settings['agreed'] = {'cards': settings['cards']}
             ev(f"chrome.storage.local.set({{ asrConfig: {{ lang: 'ja' }}, wordsSettings: {json.dumps(settings)} }}).then(() => true)")
             time.sleep(0.5)
             r = ev("chrome.runtime.sendMessage({ type: 'words-sync' })")
             assert r['ok'], r
             ev(f"chrome.tabs.sendMessage({tab}, {{ type: 'OVERLAY_SHOW', state: 'running' }}).then(() => true, () => true)")
-            # As offscreen.js sends a finished line, with its offline words.
+            # As offscreen.js sends a finished line, with its words.
             ev(f"chrome.runtime.sendMessage({{ type: 'SUBTITLE_UPDATE', tabId: {tab}, isFinal: true, finalized: {json.dumps(LINE)}, isSpeech: false, words: {{ [{json.dumps(LINE)}]: {json.dumps(words)} }} }}).then(() => true, () => true)")
             return r
 
@@ -419,7 +429,7 @@ def main():
                 f.write(base64.b64decode(b.call('Page.captureScreenshot', {'format': 'png'}, session_id=session)['data']))
 
         # jiten.moe: 下人 is a synced card; 待つ is not, and its state comes with the caption.
-        use(parse='offline', cards='jiten', jitenKey='made-up-jiten')
+        use(cards='jiten', jitenKey='made-up-jiten')
         print('jiten.moe:', coloured({'下人': 'learning', '待っていた': 'due'}))
         open_options('待っていた')
         text = card('Open on jiten.moe')
@@ -435,27 +445,23 @@ def main():
         sent = [(m, p, body) for m, p, body, _ in calls['jiten']]
         assert ('POST', 'srs/review', {'wordId': IDS['待つ'], 'readingIndex': 0, 'rating': 3}) in sent, sent
         assert ('POST', f"user/vocabulary/add/{IDS['待つ']}/0", {}) in sent, sent
-        n = len(sent)
-        # Split by jiten.moe, whose answer leaves やみ out.
-        use(parse='jiten', cards='jiten', jitenKey='made-up-jiten')
-        print('split by jiten.moe:', coloured({'下人': 'learning', '雨': 'not-in-deck', '待っていた': 'due'}))
         parses = [body for _, p, body, _ in calls['jiten'] if p == 'reader/parse']
-        assert parses == [{'text': [LINE]}], parses
-        print('jiten.moe was asked', n, 'times, then', len(calls['jiten']) - n, 'more to split:', [p for _, p, _, _ in calls['jiten']])
+        assert all(body == {'text': [LINE]} for body in parses), parses  # only what the clicks sent
 
-        # Automatic: only lines that are Japanese for certain are sent there; 学校 could be Chinese.
+        # Automatic: only for lines that are Japanese for certain; 学校 could be Chinese.
         ev("chrome.storage.local.set({ asrConfig: { lang: 'auto' } }).then(() => true)")
         SURE, UNSURE = '下人は雨やみを', '学校'
         lines = [{'s': i, 'e': i + 1, 'text': t} for i, t in enumerate((UNSURE, SURE, 'Hello there.'))]
-        ev(f"chrome.runtime.sendMessage({{ type: 'AHEAD_UPDATE', tabId: {tab}, lines: {json.dumps(lines)}, words: {{ {json.dumps(UNSURE)}: {json.dumps(words[:1])}, {json.dumps(SURE)}: {json.dumps(words[:1])} }} }}).then(() => true, () => true)")
-        parses = lambda: [body['text'] for _, p, body, _ in calls['jiten'] if p == 'reader/parse']  # noqa: E731
-        wait(lambda: len(parses()) > 1, 'the lines on Automatic')
+        one = lambda n: [{**words[0], 'spelling': f'語{n}', 'jmdict_id': n}]  # noqa: E731
+        ev(f"chrome.runtime.sendMessage({{ type: 'AHEAD_UPDATE', tabId: {tab}, lines: {json.dumps(lines)}, words: {{ {json.dumps(UNSURE)}: {json.dumps(one(8_000_001))}, {json.dumps(SURE)}: {json.dumps(one(8_000_002))} }} }}).then(() => true, () => true)")
+        looked = lambda: [i for _, p, body, _ in calls['jiten'] if p == 'reader/lookup-vocabulary' for i, _ in body['words']]  # noqa: E731
+        wait(lambda: 8_000_002 in looked(), 'the words on Automatic')
         time.sleep(1.5)
-        assert parses() == [[LINE], [SURE]], parses()
-        print('on Automatic only the line with kana was sent')
+        assert 8_000_001 not in looked(), looked()
+        print('on Automatic only the words of the line with kana were asked for')
 
         # WaniKani: 待つ is due, the lesson of 下人 is not done, 雨やみ is not taught.
-        r = use(parse='offline', cards='wanikani', wanikaniToken='made-up-wanikani')
+        r = use(cards='wanikani', wanikaniToken='made-up-wanikani')
         c = coloured({'下人': 'new', '待っていた': 'due'})
         print('WaniKani:', c, '|', r['cards'], r['what'])
         assert all(v is None for k, v in c.items() if k not in ('下人', '待っていた')), c
@@ -483,7 +489,7 @@ def main():
             wait(lambda: b.call('Runtime.evaluate', {'expression': "!!document.getElementById('wordsValue')?.textContent", 'returnByValue': True}, session_id=popup)['result'].get('value'), 'the popup')
             ev("document.getElementById('toWords').click()")
         reload()
-        assert ev("['cardsKey', 'parseKey', 'ankiFields', 'jpdbDeckRow'].map(i => document.getElementById(i).hidden)") == [False, True, True, True]
+        assert ev("['cardsKey', 'ankiFields', 'jpdbDeckRow'].map(i => document.getElementById(i).hidden)") == [False, True, True]
         assert 'made-up' not in ev('document.documentElement.outerHTML') and ev("document.querySelector('#cardsKey input').value") == '••••••••'
         shot('popup-wanikani.png', popup)
 
@@ -511,39 +517,18 @@ def main():
         for name in ('jpdb', 'jiten'):
             site = {'jpdb': 'jpdb.io', 'jiten': 'jiten.moe'}[name]
             key = {f'{name}Key': f'made-up-{name}'}
-            # Chosen before the update: no agreement is stored.
-            store(parse=name, cards='none', **key)
+            # Settings of an earlier version, where it found the words: nothing is sent or asked.
+            store(finder='old', parse=name, cards='none', agreed={'parse': name, 'cards': None}, **key)
             say(LINE)
             time.sleep(2.5)
             assert not calls[name], calls[name]
+            coloured({'下人': None, '待っていた': None})
             reload()
-            assert title() == f'Subtitle lines will be sent to {site}', title()
-            say(LINE)
-            time.sleep(1.5)
-            assert not calls[name], calls[name]
-            press('consentYes')
-            say(LINE)
-            wait(lambda: holding(name, LINE), f'the line at {site}', timeout=5)
-            # Two lines at once: the second waits a second. Changed back meanwhile, it must not go.
-            say('雨。', [])
-            ev("(() => { const s = document.getElementById('parseSelect'); s.value = 'offline'; s.dispatchEvent(new Event('change')); })()")
-            time.sleep(0.2)
-            n = len(calls[name])
-            say('門の下。', [])
-            time.sleep(3)
-            assert len(calls[name]) == n and not holding(name, '門の下'), calls[name][n:]
-            # Chosen again: asked again. "Use the built-in dictionary" sends nothing.
-            ev(f"(() => {{ const s = document.getElementById('parseSelect'); s.value = '{name}'; s.dispatchEvent(new Event('change')); }})()")
-            time.sleep(0.5)
-            assert title(), 'asked again'
-            say('羅生門。', [])
-            press('consentNo')
-            assert ev("chrome.storage.local.get('wordsSettings').then(r => [r.wordsSettings.parse, r.wordsSettings.agreed.parse])") == ['offline', None]
-            time.sleep(1.5)
-            assert not holding(name, '羅生門'), calls[name]
+            assert title() is None and ev("document.getElementById('wordsError').hidden && document.getElementById('wordsValue').textContent === 'None'"), title()
+            assert not ev("['finderSelect', 'parseSelect'].some((i) => document.getElementById(i))")
 
             # As the flashcard app.
-            store(parse='offline', cards=name, **key)
+            store(cards=name, **key)
             say(LINE)
             for kind, k in (('words-grade', {'value': 3}), ('words-add', {}), ('words-act', {'action': 'Never forget'})):
                 r = act(kind, **k)
@@ -560,16 +545,20 @@ def main():
             assert calls[name] and not holding(name, LINE), calls[name]  # the cards, and with jiten.moe the word numbers
             act('words-act', action='Never forget')
             assert holding(name, LINE) or name == 'jiten', calls[name]
+            store(cards='none', **key)
+            say(LINE)
+            time.sleep(1.5)
+            assert not calls[name], calls[name]
             print(f'{site}: nothing sent before the agreement, nothing after changing back')
-        # WaniKani and the built-in dictionary: never a line.
-        store(parse='offline', cards='wanikani', wanikaniToken='made-up-wanikani')
+        # WaniKani: never a line.
+        store(cards='wanikani', wanikaniToken='made-up-wanikani')
         say(LINE)
         ev("chrome.runtime.sendMessage({ type: 'words-sync' }).then(() => 1)")
         time.sleep(1)
         assert calls['wanikani'] and not calls['jpdb'] and not calls['jiten'] and not holding('wanikani', LINE, '待つ', '下人'), calls
 
         b.call('Page.navigate', {'url': 'about:blank'}, session_id=page)  # its line would be asked for again
-        protected_pages(b, ext, ev, store, holding, words)
+        protected_pages(b, ext, ev, store, holding, words, reload)
         print('ALL SERVICE CHECKS PASSED')
     finally:
         chrome.close()

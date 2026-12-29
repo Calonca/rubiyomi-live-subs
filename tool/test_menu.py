@@ -4,7 +4,7 @@ card on Japanese subtitles and the popup, end to end but for the speech model: c
 tab as the engine sends them. A stand-in AnkiConnect answers for Anki.
 
 Checks: the bundled dictionary unpacks and loads in the offscreen document; the words of the
-captions are found offline and coloured by their Anki state; a click opens the word card; its
+captions are found and coloured by their Anki state; a click opens the word card; its
 options face grades the card in Anki; English captions stay plain text; the popup says where the
 subtitles come from, and in which tab, also after that tab went to another page or site.
 
@@ -42,8 +42,8 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Captions test<
 # ------------------------------------------------------------------ servers
 
 anki_calls = []
-# Three notes: 下人 (learning), 待つ (new), 雨 (known).
-NOTES = {1: '下人', 2: '待つ', 3: '雨'}
+# Three notes: 下人 (learning), 待つ (new), 一人 (known).
+NOTES = {1: '下人', 2: '待つ', 3: '一人'}
 
 
 def anki_answer(body):
@@ -340,7 +340,6 @@ def main():
         assert ev('chrome.runtime.getManifest().name') == 'Rubiyomi Live Subs'
 
         settings = {
-            'parse': 'offline',
             'cards': 'anki',
             'anki': {'url': base, 'key': '', 'deck': '日本語', 'noteType': 'Vocab', 'wordField': 'Word', 'readingField': 'Reading', 'meaningField': 'Meaning', 'sentenceField': 'Sentence'},
         }
@@ -387,7 +386,7 @@ def main():
             print('line:', l['text'])
             print('  words:', ' '.join(f'{w}[{s}]' for w, s in l['words']))
         top = dict(lines[0]['words'])
-        assert top.get('下人') == 'learning' and top.get('待っていた') == 'new' and top.get('雨') == 'known', top
+        assert top.get('下人') == 'learning' and top.get('待っていた') == 'new' and top.get('一人') == 'known', top
         assert top.get('羅生門') == 'not-in-deck', top
 
         def click_word(text):
@@ -442,7 +441,7 @@ def main():
             new MutationObserver(() => { if (window.__firstDraw) return; const l = [...r.querySelectorAll('.cls-line')].find(x => x.textContent.includes('下人は雨やみ'));
               if (l) window.__firstDraw = { words: l.querySelectorAll('.rw-word').length, states: [...l.querySelectorAll('.rw-word')].map(x => x.dataset.state || null) }; })
               .observe(r, { subtree: true, childList: true, characterData: true }); return true; })()""")
-        ev(f"""import('./words_engine.js').then(m => m.parseOffline([{json.dumps(LINE_3)}])).then(r =>
+        ev(f"""import('./words_engine.js').then(m => m.parse([{json.dumps(LINE_3)}])).then(r =>
             chrome.runtime.sendMessage({{ type: 'SUBTITLE_UPDATE', tabId: {tab}, isFinal: true, finalized: {json.dumps(LINE_3)}, isSpeech: false,
               words: {{ [{json.dumps(LINE_3)}]: r[0] }} }})).then(() => true)""", off)
         first = wait(lambda: pev('window.__firstDraw'), 'the first draw of the line')
