@@ -8,6 +8,8 @@ captions are found offline and coloured by their Anki state; a click opens the w
 options face grades the card in Anki; English captions stay plain text; the popup says where the
 subtitles come from, and in which tab, also after that tab went to another page or site.
 
+A line stays while the pointer is on it or on the word card, and goes 10 s after the pointer has left.
+
     python3 tool/test_menu.py [screenshot-dir]
 """
 
@@ -494,6 +496,49 @@ def main():
         wait(lambda: any(l['text'].startswith('老婆の') and l['words'] for l in pev(lines_js)), 'the words that the page asks for')
         assert ev("chrome.storage.local.get('heardJapanese').then((r) => r.heardJapanese)"), 'the next start loads the dictionary at once'
         print('automatic: Japanese lines get their words, Chinese and English lines do not')
+
+        # A finished line goes after 10 s, but not while the pointer is on it or on the card. The
+        # pointer stands still here, so nothing but the timer is at work.
+        shown = lambda: pev("(() => { const l = document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-slot-bottom .cls-line'); return l.classList.contains('cls-empty') ? '' : l.textContent; })()")  # noqa: E731
+        middle = "(() => { const r = %s.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"
+        on_line = lambda: pev(middle % "document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-slot-bottom .cls-line')")  # noqa: E731
+        say = lambda text: send({'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': text, 'isSpeech': False})  # noqa: E731
+
+        def move(at):
+            b.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': at[0], 'y': at[1]}, session_id=page)
+            return time.time()
+
+        def gone(since, least, most, what):
+            wait(lambda: not shown(), f'the line to go, {what}', timeout=most + 1, every=0.05)
+            took = time.time() - since
+            print(f'the line goes {took:.1f} s {what}')
+            assert least <= took <= most, (what, took)
+
+        say(LINE_3)
+        move(on_line())
+        time.sleep(11)
+        assert shown() == LINE_3, 'pointer on the line'
+        click(*pev(middle % "[...document.getElementById('cohere-live-sub-host').shadowRoot.querySelectorAll('.cls-slot-bottom .rw-word')].find((w) => w.textContent === '待っていた')"))
+        wait(lambda: card('c.innerText'), 'the word card')
+        move(pev(middle % "document.querySelector('.rubiyomi-word-card').shadowRoot.querySelector('.card')"))
+        time.sleep(11)
+        assert shown() == LINE_3 and card('true'), 'pointer on the card'
+        gone(move((5, 5)), 10, 11.2, 'after the pointer left')
+        assert card('true'), 'the card stays open'
+        say(LINE_3)
+        x, y = on_line()
+        t0 = time.time()
+        b.call('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}, session_id=page)
+        b.call('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}, session_id=page)
+        gone(t0, 9, 11, 'after a touch')
+        # New speech replaces a line pointed at. The new line comes under the still pointer, and stays too.
+        say(LINE_3)
+        move(on_line())
+        say(LINE_1)
+        assert shown() == LINE_1, shown()
+        time.sleep(11)
+        assert shown() == LINE_1, 'a new line under a still pointer'
+        move((5, 5))
 
         # The popup, back on Japanese: the language list and the word settings.
         ev("chrome.storage.local.set({ asrConfig: { lang: 'ja' } }).then(() => true)")

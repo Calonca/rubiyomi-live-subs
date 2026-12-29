@@ -183,8 +183,15 @@ def main():
         with open(os.path.join(OUT, 'cache-replay.png'), 'wb') as f:
             f.write(base64.b64decode(data))
 
-        # Past the heard part: recognition resumes.
+        # Past the heard part: recognition resumes. The line is over, but stays while the pointer is on it.
+        wait(lambda: pev(lines_js) == ['whole'], 'the last line heard')
+        x, y = pev("(() => { const r = document.getElementById('cohere-live-sub-host').shadowRoot.querySelector('.cls-slot-bottom .cls-line').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        b.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x, 'y': y}, session_id=page)
         st = wait(lambda: (lambda s: s if s['mode'] == 'live' else None)(state()), 'live again', timeout=10)
+        time.sleep(3)  # without the pointer it goes after 2.5 s at most
+        assert pev(lines_js) == ['whole'], pev(lines_js)
+        b.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': 5, 'y': 5}, session_id=page)
+        wait(lambda: pev(lines_js) == [], 'the line to go after the pointer', timeout=4)
         print('resumed at', round(pev("document.getElementById('v').currentTime"), 2), 'control', ctl()[-1])
         assert ctl()[-1] == {'type': 'ASR_CONTROL', 'hold': False, 'reset': True}, ctl()
 

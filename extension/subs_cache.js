@@ -271,16 +271,8 @@
     } else if (c && c._bottomState !== 'empty' && c.bottomLine?.textContent?.trim()) {
       // Keep the current live line on screen briefly until the first synced line appears.
       c._clearTop();
-      c._clearBottomTimer();
       c._bottomState = 'done';
-      c._bottomTimer = setTimeout(() => {
-        if (handoffKeep && c._bottomState === 'done') {
-          c.bottomLine.classList.add('cls-empty');
-          c._bottomState = 'empty';
-          handoffKeep = false;
-        }
-        c._bottomTimer = null;
-      }, 1500);
+      c._emptyBottomAfter(1500);
       syncedText = '';
       handoffKeep = true;
     } else {
@@ -305,7 +297,7 @@
     shown = -1;
     const c = ctl();
     if (isSeek) {
-      setSynced(c, '');
+      setSynced(c, '', true);
       syncedText = null;
     } else if (c) {
       // Never wipe the last synced line into a blank frame while live picks up: either hand off
@@ -318,14 +310,7 @@
       } else if (syncedText && c._bottomState === 'synced') {
         syncedText = null;
         c._bottomState = 'done';
-        c._clearBottomTimer();
-        c._bottomTimer = setTimeout(() => {
-          if (c._bottomState === 'done') {
-            c.bottomLine.classList.add('cls-empty');
-            c._bottomState = 'empty';
-          }
-          c._bottomTimer = null;
-        }, 2500);
+        c._emptyBottomAfter(2500);
       } else {
         syncedText = null;
       }
@@ -337,20 +322,20 @@
 
   // Cached and look-ahead lines play as one line in sync with the video, from its start to
   // its end, shifted earlier by LEAD_S.
-  function showCached(ct) {
+  function showCached(ct, isSeek) {
     const c = ctl();
     const text = cachedLineAt(ct);
-    if (handoffKeep && !text) {
+    if (handoffKeep && !text && !isSeek) {
       c?.dot?.classList.remove('cls-speech');
       return;
     }
-    if (text) handoffKeep = false;
-    setSynced(c, text);
+    handoffKeep = false;
+    setSynced(c, text, isSeek);
     c?.dot?.classList.remove('cls-speech');
   }
 
-  function setSynced(c, text) {
-    if (!c || text === syncedText) return;
+  function setSynced(c, text, isSeek = false) {
+    if (!c || (text === syncedText && (text || !isSeek))) return;
     syncedText = text;
     c._clearTop();
     c._clearBottomTimer();
@@ -360,6 +345,10 @@
       else el.textContent = text;
       el.classList.remove('cls-empty', 'cls-faded');
       c._bottomState = 'synced';
+    } else if (c.pointedAt && !isSeek && c._bottomState !== 'empty') {
+      // Its time is over, but the pointer is on it: it goes with the pointer, or when the next line comes.
+      c._bottomState = 'done';
+      c._emptyBottomAfter(0);
     } else {
       el.classList.add('cls-empty');
       c._bottomState = 'empty';
@@ -487,6 +476,7 @@
     const ct = video.currentTime;
     const dur = Number.isFinite(video.duration) ? video.duration : Infinity;
     const covered = coveredAt(ct);
+    const isSeek = needReset;
     if (mode === 'live') {
       const canEnter = covered && (
         needReset ||
@@ -495,7 +485,6 @@
       );
       if (canEnter) {
         // Played on into a covered part: finish the line in progress; after a seek drop it.
-        const isSeek = needReset;
         enterReplay(isSeek ? { reset: true } : { flush: true }, ct, isSeek);
         needReset = false;
       } else if (needReset) {
@@ -529,7 +518,7 @@
         control({ hold: true, reset: true });
       }
     }
-    if (mode === 'replay') showCached(ct);
+    if (mode === 'replay') showCached(ct, isSeek);
   }
 
   setInterval(() => {
