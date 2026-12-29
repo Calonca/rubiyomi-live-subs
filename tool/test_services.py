@@ -26,7 +26,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from headless import HeadlessChrome  # noqa: E402
+from headless import HeadlessChrome, load_extension  # noqa: E402
 from test_ahead import make_media, open_page, serve  # noqa: E402
 from test_menu import EXT_DIR, OUT, PAGE, wait  # noqa: E402
 
@@ -343,7 +343,7 @@ def main():
     chrome = HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging', '--window-size=1280,800', '--ignore-certificate-errors', f'--host-resolver-rules={rules}'])
     try:
         b = chrome.browser_cdp()
-        ext = b.call('Extensions.loadUnpacked', {'path': EXT_DIR})['id']
+        ext = load_extension(b, EXT_DIR, ['http://127.0.0.1/*', 'https://jpdb.io/*', 'https://api.jiten.moe/*', 'https://api.wanikani.com/*'])
 
         def open_tab(url, w, h):
             t = b.call('Target.createTarget', {'url': url})['targetId']

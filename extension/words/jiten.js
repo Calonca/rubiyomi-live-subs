@@ -3,8 +3,9 @@
 // never-forget and blacklist. Rubiyomi's jiten.rs and grade/jiten.rs, with the network calls
 // in JavaScript. jiten.moe support in Rubiyomi was first written by Kevin Hermann.
 
+import { ORIGINS, unreachable } from './access.js';
+
 const BASE = 'https://api.jiten.moe/api/';
-export const ORIGIN = 'https://api.jiten.moe/*';
 const MINIMUM_GAP = 100; // ms between calls
 const LOOKUP = 200; // words asked for in one call
 const ASK_AGAIN = 10 * 60 * 1000; // the state of a word is asked for once in this time
@@ -96,8 +97,8 @@ function apiError(status, body) {
   return `jiten.moe: ${text(json) || text(json?.title) || text(json?.detail) || text(json?.message) || 'the request failed'}`;
 }
 
-/** settings(): { key }. unreachable(name, origin): what to say when a call fails. */
-export function createJiten({ settings, unreachable, storage = chrome.storage.local }) {
+/** settings(): { key }. */
+export function createJiten({ settings, storage = chrome.storage.local }) {
   let cards = null;
   let last = 0;
   let queue = Promise.resolve();
@@ -128,7 +129,7 @@ export function createJiten({ settings, unreachable, storage = chrome.storage.lo
         });
         answer = await res.text();
       } catch {
-        throw new Error(await unreachable('jiten.moe', ORIGIN));
+        throw new Error(await unreachable('jiten.moe', ORIGINS.jiten));
       } finally {
         last = Date.now();
       }

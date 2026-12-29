@@ -14,14 +14,14 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://*.youtube.com/*",
-    "https://jpdb.io/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*"
+    "https://*.youtube.com/*"
   ],
   "optional_host_permissions": [
+    "https://jpdb.io/*",
     "https://api.jiten.moe/*",
-    "https://api.wanikani.com/*"
+    "https://api.wanikani.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "background": {
     "service_worker": "background.js",

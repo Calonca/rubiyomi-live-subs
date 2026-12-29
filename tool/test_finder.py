@@ -17,7 +17,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from headless import HeadlessChrome  # noqa: E402
+from headless import HeadlessChrome, load_extension  # noqa: E402
 from test_menu import EXT_DIR, OUT, serve, wait  # noqa: E402
 
 LINE = '下人は雨やみを待っていた。食べさせられなかったんだよね。綺麗な花。'
@@ -31,7 +31,7 @@ def main():
     chrome = HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging', '--window-size=1280,800', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
     try:
         b = chrome.browser_cdp()
-        ext = b.call('Extensions.loadUnpacked', {'path': EXT_DIR})['id']
+        ext = load_extension(b, EXT_DIR, ['http://127.0.0.1/*'])
 
         def tab(url):
             t = b.call('Target.createTarget', {'url': url})['targetId']

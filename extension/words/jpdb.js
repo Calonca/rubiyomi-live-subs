@@ -2,6 +2,8 @@
 // and saved), grading, adding and the never-forget and blacklist lists. Rubiyomi's
 // grade/jpdb.rs, with the network calls in JavaScript.
 
+import { ORIGINS, unreachable } from './access.js';
+
 const BASE = 'https://jpdb.io/api/v1/';
 const MINIMUM_GAP = 250; // ms between calls, as jpdb.io asks
 const LOOKUP = 200; // cards asked for in one call
@@ -65,7 +67,7 @@ export function createJpdb({ settings, storage = chrome.storage.local }) {
         });
         answer = await res.text();
       } catch {
-        throw new Error("jpdb.io can't be reached");
+        throw new Error(await unreachable('jpdb.io', ORIGINS.jpdb));
       } finally {
         last = Date.now();
       }

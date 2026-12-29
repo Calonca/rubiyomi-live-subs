@@ -19,6 +19,7 @@
         <p class="small">In this tab</p>
         <p class="lead" id="tabTitle"></p>
       </div>
+      <p class="small" id="soundNote" hidden>The sound of this tab becomes text on this computer. It is not recorded or sent.</p>
       <button type="button" class="big" id="startBtn">Start subtitles</button>
     </section>
 
@@ -112,11 +113,16 @@
       <label class="field">Flashcard app
         <select id="cardsSelect"><option value="none">None</option><option value="anki">Anki</option><option value="jpdb">jpdb.io</option><option value="wanikani">WaniKani</option><option value="jiten">jiten.moe</option></select>
       </label>
+      <p class="small" id="ankiNote">Words you add are saved in Anki with their subtitle line.</p>
       <div class="key" id="cardsKey"></div>
+      <div class="pane inner" id="access" hidden>
+        <p class="small" id="accessText"></p>
+        <button type="button" class="big" id="accessBtn">Allow</button>
+      </div>
       <p class="small" id="protectedNote" hidden></p>
       <label class="field" id="jpdbDeckRow">Deck for new cards<select id="jpdbDeckSelect"></select></label>
       <div class="pane inner" id="ankiConnection">
-        <p class="small">Open Anki with the AnkiConnect add-on, then connect. Words you add are saved in Anki with their subtitle line.</p>
+        <p class="small">Open Anki with the AnkiConnect add-on, then connect.</p>
         <div class="pair">
           <label class="field">Address<input type="url" id="ankiUrlInput" spellcheck="false" placeholder="http://127.0.0.1:8765"></label>
           <label class="field">Access key<input type="password" id="ankiKeyInput" spellcheck="false" placeholder="Only if you set one"></label>
@@ -185,10 +191,7 @@
         <span class="keyed"><input type="url" id="baseUrlInput" spellcheck="false"><button type="button" class="mini" id="saveUrlBtn">Save</button></span>
       </label>
       <p class="small bad" id="urlError" role="alert" hidden></p>
-      <div class="pair">
-        <button type="button" class="choice" id="defaultUrlBtn">Standard address</button>
-        <button type="button" class="choice" id="localUrlBtn">This computer</button>
-      </div>
+      <button type="button" class="choice" id="defaultUrlBtn">Standard address</button>
       <div>
         <p>Graphics card</p>
         <p class="small" id="gpuInfo"></p>

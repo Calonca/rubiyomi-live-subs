@@ -3,7 +3,7 @@
 // folder is being chosen.
 
 import { DEFAULT_CONFIG, LANGUAGES, STABILITY_STOPS, normalizeConfig, probeWebGpu, stabilityKnobs } from './engine_bridge.js';
-import { DEFAULT_MODEL_BASE_URL, DEFAULT_MODEL_ID, LOCAL_DEV_BASE_URL, MODELS, ModelCache } from './model_cache.js';
+import { DEFAULT_MODEL_BASE_URL, DEFAULT_MODEL_ID, MODELS, ModelCache } from './model_cache.js';
 import { explain } from './problems.js';
 import './japanese.js';
 
@@ -11,6 +11,7 @@ const $ = (id) => document.getElementById(id);
 const { sure: isJapanese } = globalThis.__rubiyomiJapanese;
 const IMPORTING = new URLSearchParams(location.search).get('action') === 'import';
 const SWITCHES = ['spkChange', 'musicFilter', 'cleanMode', 'liveCaption'];
+const STARTED_KEY = 'startedOnce'; // what happens with the sound is said before the first Start
 const cache = new ModelCache();
 
 let config = normalizeConfig(DEFAULT_CONFIG);
@@ -145,6 +146,8 @@ async function followOther() {
 }
 
 async function start() {
+  await chrome.storage.local.set({ [STARTED_KEY]: true });
+  $('soundNote').hidden = true;
   state.error = null;
   state.state = 'starting';
   render();
@@ -173,7 +176,6 @@ function renderConfig() {
   for (const id of SWITCHES) $(id).setAttribute('aria-checked', Boolean(config[id]));
   if (document.activeElement !== $('baseUrlInput')) $('baseUrlInput').value = config.modelBaseUrl;
   $('defaultUrlBtn').setAttribute('aria-pressed', config.modelBaseUrl === DEFAULT_MODEL_BASE_URL);
-  $('localUrlBtn').setAttribute('aria-pressed', config.modelBaseUrl === LOCAL_DEV_BASE_URL);
 }
 
 function stabilityLabel() {
@@ -290,6 +292,7 @@ async function init() {
   }
   $('langSelect').append(...LANGUAGES.map((l) => new Option(l.name, l.code)));
 
+  $('soundNote').hidden = Boolean((await chrome.storage.local.get(STARTED_KEY))[STARTED_KEY]);
   $('startBtn').addEventListener('click', start);
   $('moveBtn').addEventListener('click', start);
   $('goBtn').addEventListener('click', async () => {
@@ -339,7 +342,6 @@ async function init() {
   });
   $('saveUrlBtn').addEventListener('click', () => saveUrl($('baseUrlInput').value.trim()));
   $('defaultUrlBtn').addEventListener('click', () => saveUrl(DEFAULT_MODEL_BASE_URL));
-  $('localUrlBtn').addEventListener('click', () => saveUrl(LOCAL_DEV_BASE_URL));
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.type === 'STATUS_UPDATE') {

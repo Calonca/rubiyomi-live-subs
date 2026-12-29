@@ -152,13 +152,9 @@ const jpdb = createJpdb({
 });
 const anki = createAnki({ settings: async () => (await wordSettings()).anki });
 
-// The hosts of these two are optional permissions, given when the user saves the key.
-async function unreachable(name, origin) {
-  const allowed = await chrome.permissions.contains({ origins: [origin] }).catch(() => true);
-  return allowed ? `${name} can't be reached` : `Chrome wasn't allowed to reach ${name}: press Save next to its key in the popup`;
-}
-const jiten = createJiten({ settings: async () => ({ key: String((await wordSettings()).jitenKey || '').trim() }), unreachable });
-const wanikani = createWaniKani({ settings: async () => ({ token: String((await wordSettings()).wanikaniToken || '').trim() }), unreachable });
+const jiten = createJiten({ settings: async () => ({ key: String((await wordSettings()).jitenKey || '').trim() }) });
+const wanikani = createWaniKani({ settings: async () => ({ token: String((await wordSettings()).wanikaniToken || '').trim() }) });
+// The popup may be gone when the user answers Chrome's question.
 chrome.permissions.onAdded.addListener(() => void syncCards(true));
 
 function grader(s) {
