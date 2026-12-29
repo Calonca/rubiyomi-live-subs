@@ -25,6 +25,7 @@
   const FADE_AFTER_NEW_SPEECH_MS = 1800;
   const FADE_OUT_MS = 8000;
   const SILENCE_CLEAR_MS = 10000;
+  const POINTER_GRACE_MS = 300; // from a word to its card, over the gap between them
   // The sizes to choose from: by 2 up to 40, by 4 above.
   const FONT_SIZES = [14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80];
   const MIN_FONT_PX = FONT_SIZES[0];
@@ -98,6 +99,9 @@
       this._bottomState = 'empty'; // 'empty' | 'live' | 'done'
       this._topTimer = null;
       this._bottomTimer = null;
+      this.pointedAt = false; // the pointer is on a line or on the word card
+      this._waiting = new Map(); // '_topTimer' | '_bottomTimer' -> { ms, run } (_afterPointer)
+      this._leaveTimer = null;
       this.fadeDelayMs = FADE_AFTER_NEW_SPEECH_MS;
       this._rafId = 0;
       this._dragState = null;
@@ -347,6 +351,7 @@
 
       this._onFullscreen = () => {
         this._attachToContainer();
+        this._setPointedAt(false); // the pointer's next event says where it is now
         scheduleReposition();
       };
       this._onResize = scheduleReposition;
@@ -362,6 +367,58 @@
         this._resizeObserver = new ResizeObserver(() => scheduleReposition());
       }
       this._scheduleReposition = scheduleReposition;
+    }
+
+    // Where the pointer is. The window does not hear of moves between two elements of the same
+    // shadow root, so that has its own listener. Both hear of a line that comes or goes under a
+    // still pointer.
+    _watchPointer(watch) {
+      this._onPointer ??= (e) => {
+        if (e.type === 'pointerout' && e.relatedTarget) return; // only when it leaves the window
+        const on = e.type !== 'pointerout' && e.pointerType !== 'touch' && (this._dragState?.moved
+          || e.composedPath().some((n) => this.slotLines.includes(n) || n.classList?.contains('rubiyomi-word-card')));
+        if (on) this._setPointedAt(true);
+        else if (this.pointedAt) this._leaveTimer ??= setTimeout(() => this._setPointedAt(false), POINTER_GRACE_MS);
+      };
+      this._onHidden ??= () => { if (document.hidden) this._setPointedAt(false); };
+      const change = watch ? 'addEventListener' : 'removeEventListener';
+      for (const type of ['pointerover', 'pointermove', 'pointerout']) window[change](type, this._onPointer, true);
+      this.shadow[change]('pointerover', this._onPointer, true);
+      document[change]('visibilitychange', this._onHidden);
+      if (!watch) this._setPointedAt(false);
+    }
+
+    _setPointedAt(on) {
+      clearTimeout(this._leaveTimer);
+      this._leaveTimer = null;
+      if (on === this.pointedAt) return;
+      this.pointedAt = on;
+      for (const [timer, { ms, run }] of this._waiting) {
+        clearTimeout(this[timer]);
+        this[timer] = on ? -1 : setTimeout(run, ms);
+      }
+    }
+
+    // Runs `then` after `ms`. While the subtitles are pointed at it waits, and the time starts
+    // again in full once the pointer has left.
+    _afterPointer(timer, ms, then) {
+      clearTimeout(this[timer]);
+      const run = () => {
+        this._waiting.delete(timer);
+        this[timer] = null;
+        then();
+      };
+      this._waiting.set(timer, { ms, run });
+      this[timer] = this.pointedAt ? -1 : setTimeout(run, ms);
+    }
+
+    /** Takes the finished line off the screen after `ms`. */
+    _emptyBottomAfter(ms) {
+      this._afterPointer('_bottomTimer', ms, () => {
+        if (this._bottomState !== 'done') return;
+        this.bottomLine.classList.add('cls-empty');
+        this._bottomState = 'empty';
+      });
     }
 
     _syncVideoObserver(videoEl) {
@@ -497,6 +554,7 @@
     }
 
     _clearTopTimer() {
+      this._waiting.delete('_topTimer');
       if (this._topTimer) {
         clearTimeout(this._topTimer);
         this._topTimer = null;
@@ -504,6 +562,7 @@
     }
 
     _clearBottomTimer() {
+      this._waiting.delete('_bottomTimer');
       if (this._bottomTimer) {
         clearTimeout(this._bottomTimer);
         this._bottomTimer = null;
@@ -540,19 +599,16 @@
     _scheduleTopFade() {
       this._clearTopTimer();
       const el = this.topLine;
-      this._topTimer = setTimeout(() => {
-        this._topTimer = null;
+      this._afterPointer('_topTimer', this.fadeDelayMs, () => {
         if (this._topState !== 'done') return;
         el.classList.add('cls-faded');
         this._topState = 'faded';
-        this._topTimer = setTimeout(() => {
-          if (this._topState === 'faded') {
-            el.classList.add('cls-empty');
-            this._topState = 'empty';
-          }
-          this._topTimer = null;
-        }, FADE_OUT_MS);
-      }, this.fadeDelayMs);
+        this._afterPointer('_topTimer', FADE_OUT_MS, () => {
+          if (this._topState !== 'faded') return;
+          el.classList.add('cls-empty');
+          this._topState = 'empty';
+        });
+      });
     }
 
     _setBottomLive(text) {
@@ -585,13 +641,7 @@
       this.historyLine = this.bottomLine;
       this._trackWipe();
       // Only clear on prolonged silence if no further speech arrives
-      this._bottomTimer = setTimeout(() => {
-        if (this._bottomState === 'done') {
-          this.bottomLine.classList.add('cls-empty');
-          this._bottomState = 'empty';
-        }
-        this._bottomTimer = null;
-      }, SILENCE_CLEAR_MS);
+      this._emptyBottomAfter(SILENCE_CLEAR_MS);
     }
 
     _clearBottom() {
@@ -614,6 +664,7 @@
       this._attachToContainer();
       this.visible = true;
       this.root.classList.remove('cls-hidden');
+      this._watchPointer(true);
       if (initialStatus.state || initialStatus.error || initialStatus.progress) {
         this.updateStatus(initialStatus);
       }
@@ -624,6 +675,7 @@
     hide() {
       this.visible = false;
       this.root.classList.add('cls-hidden');
+      this._watchPointer(false);
       this._stopVideoPoll();
       this._clearTop();
       this._clearBottom();
