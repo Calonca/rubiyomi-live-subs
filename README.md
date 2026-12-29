@@ -163,7 +163,8 @@ listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt):
 - Speech model: [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), Apache 2.0, made smaller for the browser.
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project), the property of the
   [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance
-  with the Group's [licence](https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0. Every build takes its newest version.
+  with the Group's [licence](https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0. Every build takes its newest version,
+  or the last one downloaded if its server does not answer.
 - The word card and flashcard services come from [Rubiyomi](https://github.com/Calonca/rubiyomi) (MIT).
   Kevin Hermann contributed its jiten.moe support.
 - [SudachiDict](https://github.com/WorksApplications/SudachiDict) (Works Applications), the rules of

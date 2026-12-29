@@ -43,7 +43,8 @@ words() {
             done >extension/LICENCES-RUST.txt'
 }
 
-# JMdict's licence asks for regular updates: a build takes the newest one, at most a day old.
+# JMdict's licence asks for regular updates: a build takes the newest one, at most a day old, or the last
+# one downloaded when its server does not answer.
 dict() {
     local data=target/dict/data
     mkdir -p "$data" extension/dict
