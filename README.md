@@ -1,11 +1,23 @@
+<div align="center">
+
+<img src="extension/icons/logo.svg" alt="" width="88">
+
 # Rubiyomi Live Subs
+
+**Live subtitles for any tab in Chrome, with a Japanese dictionary one click away**
+
+[Install](#install) · [Try it in the browser](https://calonca.github.io/rubiyomi-live-subs/) · [Releases](https://github.com/Calonca/rubiyomi-live-subs/releases) · [Privacy](PRIVACY.md)
+
+[![CI](https://github.com/Calonca/rubiyomi-live-subs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Calonca/rubiyomi-live-subs/actions/workflows/ci.yml)
+
+<img src="docs/images/word-card.webp" alt="A video of snow monkeys in a hot spring with a coloured Japanese subtitle and an open word card with the reading and meaning of a word" width="820">
+
+</div>
 
 A Chrome extension that writes live subtitles for the sound of any tab. The speech recognition
 runs on your own graphics card; no sound is sent to a server. The subtitles stay on your computer
 too. Only with an online flashcard service, after you agree, words from them are sent, and the line
 of a word you add or mark.
-
-On the [website](https://calonca.github.io/rubiyomi-live-subs/), the speech recognition can be tried in the browser.
 
 - **Japanese subtitles are for learning.** Click a word for its reading and meanings. Words are
   coloured by your cards in Anki, jpdb.io or jiten.moe, or by their stage on WaniKani, and you can
@@ -15,6 +27,13 @@ On the [website](https://calonca.github.io/rubiyomi-live-subs/), the speech reco
   Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese.
 - **Look-ahead.** Where a video player has already loaded the next seconds, the extension
   transcribes them early. Lines then appear in time with the speech, with fewer mistakes.
+
+| Press Start in the tab with the video | Colours from your flashcards |
+|---|---|
+| <img src="docs/images/start.webp" alt="The popup of the extension with the button Start subtitles"> | <img src="docs/images/flashcards.webp" alt="The settings for words and flashcards"> |
+
+<sub>Clip in the first picture: [【長野1泊2日】サルの入浴する温泉に行ってきた（地獄谷野猿公苑） 3/10-101](https://www.youtube.com/watch?v=2YHJa3ixJ5k)
+by Suit Travel, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); a still from it, colours adjusted, with subtitles and a word card added.</sub>
 
 ## Install
 
