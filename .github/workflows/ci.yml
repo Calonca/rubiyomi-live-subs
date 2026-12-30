@@ -20,7 +20,9 @@ jobs:
       - run: echo "DAY=$(date -u +%F)" >> "$GITHUB_ENV"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/dict/data/kept
+          path: |
+            target/dict/data/*.gz
+            target/dict/data/*.zip
           key: dictionary-${{ env.DAY }}
           restore-keys: dictionary-
       - run: tool/build.sh

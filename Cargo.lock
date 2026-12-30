@@ -195,15 +195,8 @@ dependencies = [
 
 [[package]]
 name = "word-parser"
-version = "0.2.0"
-
-[[package]]
-name = "word-parser-tools"
-version = "0.2.0"
-dependencies = [
- "serde_json",
- "word-parser",
-]
+version = "0.1.0"
+source = "git+https://github.com/Calonca/rubiyomi-core?tag=v0.1.0#ca8ea7d1f1c776a1d7dbdc546573b55782caad3a"
 
 [[package]]
 name = "words-wasm"

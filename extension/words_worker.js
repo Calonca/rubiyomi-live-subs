@@ -1,4 +1,4 @@
-// words_worker.js — the word finder (crates/word-parser) in a worker of its own: WebAssembly never
+// words_worker.js — the word finder (word-parser of rubiyomi-core) in a worker of its own: WebAssembly never
 // gives memory back by itself, only when its worker ends. words_engine.js starts it.
 //
 // Asked with { id, op, args }, answers { id, result } or { id, error }.

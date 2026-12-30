@@ -3,7 +3,7 @@
 
     python3 tool/word_page.py [PORT]      after tool/build.sh words dict
 
-In the terminal: cargo run --release -p word-parser-tools --bin words target/dict/words.pack TEXT
+In the terminal, in a checkout of rubiyomi-core: cargo run --release -p word-parser-tools --bin words PATH/TO/target/dict/words.pack TEXT
 """
 import functools
 import http.server

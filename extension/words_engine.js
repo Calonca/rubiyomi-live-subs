@@ -1,6 +1,6 @@
 // words_engine.js — the word finder in the offscreen document (Japanese only).
 //
-// crates/word-parser, compiled into vendor/words/. Its dictionary comes in the extension's own
+// word-parser of rubiyomi-core, compiled into vendor/words/. Its dictionary comes in the extension's own
 // package (dict/, made by tool/build.sh dict): on first use it is unpacked once into OPFS, later
 // starts read it from there. Nothing is loaded until a Japanese line asks for its words.
 

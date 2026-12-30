@@ -25,7 +25,7 @@ rust() {
         podman exec "$box" sh -c 'apt-get update -qq && apt-get install -y -qq clang lld >/dev/null && rustup target add wasm32-unknown-unknown'
     fi
     podman start "$box" >/dev/null
-    podman exec -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" -e RUSTFLAGS="--remap-path-prefix=/usr/local/cargo/registry/src=crates --remap-path-prefix=/src=." "$box" bash -euo pipefail -c "$1"
+    podman exec -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" -e RUSTFLAGS="--remap-path-prefix=/usr/local/cargo/registry/src=crates --remap-path-prefix=/usr/local/cargo/git/checkouts=crates --remap-path-prefix=/src=." "$box" bash -euo pipefail -c "$1"
 }
 
 engine() { engine/wasm/build.sh; }
@@ -37,28 +37,29 @@ words() {
         [ "$(wasm-bindgen --version 2>/dev/null | cut -d" " -f2)" = "$v" ] || cargo install -q wasm-bindgen-cli --version "$v" --locked
         wasm-bindgen --target web --no-typescript --out-dir extension/vendor/words target/wasm32-unknown-unknown/release/words_wasm.wasm
         cargo tree --locked -q -e normal,no-proc-macro --target wasm32-unknown-unknown -p words-wasm --prefix none --format "{p}|{l}" \
-            | grep -v "(/src" | sed "s/ (.*)//; s/ v/-/" | sort -u | while IFS="|" read -r crate licence; do
+            | grep -vE "\(/src|/rubiyomi-core" | sed "s/ (.*)//; s/ v/-/" | sort -u | while IFS="|" read -r crate licence; do
                 printf "\n==== %s (%s)\n\n" "$crate" "$licence"
                 cd /usr/local/cargo/registry/src/*/"$crate"
                 if [ -f LICENSE-MIT ]; then cat LICENSE-MIT; else cat LICEN[CS]E* COPYING* 2>/dev/null || true; fi
             done >extension/LICENCES-RUST.txt'
 }
 
-# JMdict's licence asks for regular updates: a build takes the newest one, at most a day old, or the last
-# one downloaded when its server does not answer.
+# JMdict's licence asks for regular updates: build-words takes the newest one, at most a day old, or the last
+# one in target/dict/data when its server does not answer. It comes from the commit of rubiyomi-core that
+# Cargo.lock names for the parser, as it writes what the parser reads.
 dict() {
-    local data=target/dict/data
-    mkdir -p "$data" extension/dict
-    find "$data" -maxdepth 1 \( -name 'JMdict_e*' -o -name 'examples.utf*' \) -mtime +0 -delete
-    tool/word_parser_data.sh "$data"
+    mkdir -p target/dict extension/dict
     rm -f extension/dict/*
     rust '
-        cargo build --locked --release -p word-parser-tools --bin build-words
-        target/release/build-words target/dict/data target/dict/words.pack >target/dict/date
+        core=https://github.com/Calonca/rubiyomi-core
+        commit=$(sed -n "s|^source = \"git+$core?.*#\(.*\)\"|\1|p" Cargo.lock)
+        cargo install -q --locked --git $core --rev "$commit" --root target/tools word-parser-tools --bin build-words
+        target/tools/bin/build-words target/dict >target/dict/version
         xz -9e -T2 -c target/dict/words.pack >extension/dict/words.pack.xz'
-    python3 - "$(cat target/dict/date)" "$(cat $data/sudachi_version)" "$(sha256sum target/dict/words.pack | cut -c1-16)" <<'PY'
-import json, sys
-json.dump({'jmdict_date': sys.argv[1], 'sudachi': sys.argv[2], 'words': sys.argv[3],
+    python3 - <<'PY'
+import json
+date, sudachi, words = open('target/dict/version').read().strip().split('+')
+json.dump({'jmdict_date': date, 'sudachi': sudachi.removeprefix('sudachi'), 'words': words,
            'jmdict_licence': 'CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/'},
           open('extension/dict/version.json', 'w'), indent=2)
 PY
