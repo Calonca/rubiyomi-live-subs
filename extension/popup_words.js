@@ -3,6 +3,7 @@
 // service chosen, so nothing here can send by mistake.
 
 import { ask, show } from './popup.js';
+import { ANKI_ORIGINS, ORIGINS, allowed, ankiOrigin } from './words/access.js';
 
 const KEY = 'wordsSettings';
 const $ = (id) => document.getElementById(id);
@@ -17,17 +18,18 @@ const DEFAULTS = {
   anki: { url: '', key: '', deck: '', noteType: '', wordField: '', readingField: '', meaningField: '', sentenceField: '' },
 };
 const NAMES = { none: 'None', anki: 'Anki', jpdb: 'jpdb.io', wanikani: 'WaniKani', jiten: 'jiten.moe' };
-// Chrome asks the user for access to jiten.moe and WaniKani when the key is saved, and the
-// access goes when the key is removed.
+// Chrome asks the user for access to a service when its key is saved, and the access goes when the
+// key is removed. For Anki, it asks at Allow or Connect.
 const KEYED = {
   jpdb: { setting: 'jpdbKey' },
-  jiten: { setting: 'jitenKey', origins: ['https://api.jiten.moe/*'] },
-  wanikani: { setting: 'wanikaniToken', origins: ['https://api.wanikani.com/*'] },
+  jiten: { setting: 'jitenKey' },
+  wanikani: { setting: 'wanikaniToken' },
 };
 const DOTS = '••••••••';
 
 let settings = structuredClone(DEFAULTS);
 let ankiAnswers = true; // false: show the address and key
+let blocked = false; // Chrome does not let the extension contact the flashcard app chosen
 
 async function load() {
   // `finder`, `parse` and its agreement are of versions that had other dictionaries.
@@ -50,6 +52,32 @@ function showError(message) {
 
 /** Whether the flashcard app still waits for the user's agreement. */
 const waiting = () => ['jpdb', 'jiten'].includes(settings.cards) && settings.agreed.cards !== settings.cards;
+
+/** What Chrome has to allow for the flashcard app chosen; null when there is nothing to ask for yet. */
+function origin() {
+  const { cards } = settings;
+  if (KEYED[cards]) return settings[KEYED[cards].setting] ? ORIGINS[cards] : null;
+  try {
+    return cards === 'anki' ? ankiOrigin(settings.anki.url) : null;
+  } catch {
+    return null; // an address that is not used: connecting says why
+  }
+}
+
+async function checkAccess() {
+  const now = !(await allowed(origin()));
+  if (now === blocked) return;
+  blocked = now;
+  render();
+}
+
+// Chrome's question can close the popup. The service worker then goes on when access is given.
+async function allow() {
+  if (await chrome.permissions.request({ origins: [origin()] }).catch(() => false)) {
+    await checkAccess();
+    await connect();
+  }
+}
 
 function renderConsent() {
   const name = NAMES[settings.cards];
@@ -99,7 +127,8 @@ function keyField(place, service) {
 }
 
 async function saveKey(service, key, input, note) {
-  const { setting, origins } = KEYED[service];
+  const { setting } = KEYED[service];
+  const origins = [ORIGINS[service]];
   const removing = !key && button(input) === 'Remove';
   if (!key && !removing) {
     note.textContent = 'Enter your access key.';
@@ -107,18 +136,15 @@ async function saveKey(service, key, input, note) {
   }
   // Asked first, while the click counts, and saved without waiting: Chrome's question can close
   // the popup. The service worker syncs once access is given.
-  const access = !origins ? Promise.resolve(true) : key ? chrome.permissions.request({ origins }) : chrome.permissions.remove({ origins });
+  const access = key ? chrome.permissions.request({ origins }) : chrome.permissions.remove({ origins });
   input.value = '';
   input.blur();
   const saved = save({ [setting]: key, ...(service === 'jpdb' ? { jpdbDeck: null } : {}) });
-  const allowed = await access.catch(() => false);
+  await access.catch(() => false);
   await saved;
+  await checkAccess();
   note.textContent = '';
-  if (!key) return;
-  if (!allowed) {
-    note.textContent = `Chrome did not get your permission to contact ${NAMES[service]}. Save the key again and allow it.`;
-    return;
-  }
+  if (!key || blocked) return;
   note.textContent = `Checking the key with ${NAMES[service]}`;
   const r = service === 'jpdb' ? await jpdbDecks() : await ask({ type: 'words-check', service });
   note.textContent = r.ok ? (service === 'wanikani' ? r.result : 'The key works.') : r.error;
@@ -143,24 +169,30 @@ function fill(select, values, chosen, empty) {
 function render() {
   const asking = waiting();
   const { cards } = settings;
-  $('wordsValue').textContent = asking ? 'Needs your OK' : NAMES[cards];
-  $('wordsValue').className = asking ? 'live' : '';
+  const ankiShown = cards === 'anki' && !blocked;
+  $('wordsValue').textContent = asking || blocked ? 'Needs your OK' : NAMES[cards];
+  $('wordsValue').className = asking || blocked ? 'live' : '';
   $('consent').hidden = !asking;
   $('wordsForm').hidden = asking;
   if (asking) renderConsent();
 
   $('cardsSelect').value = cards;
   keyField($('cardsKey'), KEYED[cards] ? cards : null);
-  $('jpdbDeckRow').hidden = cards !== 'jpdb' || !settings.jpdbKey;
-  $('ankiConnection').hidden = cards !== 'anki' || ankiAnswers;
-  $('ankiFields').hidden = cards !== 'anki' || !ankiAnswers;
-  $('syncBtn').hidden = cards === 'none' || (cards === 'anki' && !ankiAnswers);
+  $('access').hidden = !blocked;
+  $('accessText').textContent = `Chrome needs your permission to contact ${cards === 'anki' ? 'Anki on this computer' : NAMES[cards]}. Your settings are kept.`;
+  if (blocked) showError('');
+  $('ankiNote').hidden = cards !== 'anki';
+  $('jpdbDeckRow').hidden = cards !== 'jpdb' || !settings.jpdbKey || blocked;
+  $('ankiConnection').hidden = !ankiShown || ankiAnswers;
+  $('ankiFields').hidden = !ankiShown || !ankiAnswers;
+  $('syncBtn').hidden = blocked || cards === 'none' || (cards === 'anki' && !ankiAnswers);
 }
 
 /** Asks the service chosen for what its lists show. */
 async function connect() {
   showError('');
-  if (waiting()) return;
+  await checkAccess();
+  if (waiting() || blocked) return;
   if (settings.cards === 'jpdb' && settings.jpdbKey) {
     const r = await jpdbDecks();
     if (!r.ok) showError(r.error);
@@ -230,7 +262,8 @@ async function status() {
   $('syncBtn').disabled = busy;
   $('syncState').hidden = !s?.at;
   if (s?.at) $('syncState').textContent = `${s.cards.toLocaleString('en')} ${s.what || 'cards'}, updated at ${new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  if (!waiting() && ankiAnswers) showError(r.error || (settings.cards !== 'none' && (s?.error || s?.note)) || '');
+  await checkAccess();
+  if (!waiting() && !blocked && ankiAnswers) showError(r.error || (settings.cards !== 'none' && (s?.error || s?.note)) || '');
 }
 
 async function start() {
@@ -239,12 +272,14 @@ async function start() {
   $('ankiKeyInput').value = settings.anki.key;
   fillAnki([], []);
   for (const [id, key, empty] of ANKI) fill($(id), [], settings.anki[key], empty);
+  await checkAccess();
   render();
 
   $('toWords').addEventListener('click', () => { show('words'); void connect(); void status(); });
   // Another choice takes the agreement for the one before back.
   $('cardsSelect').addEventListener('change', async () => {
     ankiAnswers = true;
+    if (settings.cards === 'anki') void chrome.permissions.remove({ origins: ANKI_ORIGINS }).catch(() => {});
     await save({ cards: $('cardsSelect').value, agreed: { cards: null } });
     await connect();
   });
@@ -258,7 +293,17 @@ async function start() {
     const o = $('jpdbDeckSelect').selectedOptions[0];
     void save({ jpdbDeck: o?.value ? { id: o.value, name: o.textContent } : null });
   });
-  $('ankiConnect').addEventListener('click', () => { showError(''); void ankiConnect(); });
+  $('accessBtn').addEventListener('click', () => void allow());
+  $('ankiConnect').addEventListener('click', async () => {
+    showError('');
+    try {
+      const needed = ankiOrigin($('ankiUrlInput').value.trim());
+      if (needed && !(await chrome.permissions.request({ origins: [needed] }))) return;
+    } catch (e) {
+      return showError(e.message);
+    }
+    await ankiConnect();
+  });
   $('ankiDeckSelect').addEventListener('change', () => save({ anki: { deck: $('ankiDeckSelect').value } }));
   $('ankiNoteSelect').addEventListener('change', async () => {
     await save({ anki: { noteType: $('ankiNoteSelect').value, wordField: '', readingField: '', meaningField: '', sentenceField: '' } });

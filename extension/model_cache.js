@@ -22,7 +22,6 @@ export const DEFAULT_MODEL_ID = 'cohere-nano-q4f';
 // README.md links to the page.
 export const DEFAULT_MODEL_BASE_URL =
   'https://huggingface.co/Calonca/cohere-transcribe-2.0-nano-gguf/resolve/main';
-export const LOCAL_DEV_BASE_URL = 'http://127.0.0.1:8765';
 
 export const MODELS = Object.freeze({
   'cohere-nano-q4f': Object.freeze({

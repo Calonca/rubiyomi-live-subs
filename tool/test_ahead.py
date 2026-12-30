@@ -28,7 +28,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from headless import HeadlessChrome  # noqa: E402
+from headless import HeadlessChrome, load_extension  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXT_DIR = os.path.join(ROOT, 'extension')
@@ -449,7 +449,7 @@ def main():
     chrome = HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging', '--window-size=1280,800'])
     try:
         b = chrome.browser_cdp()
-        ext_id = b.call('Extensions.loadUnpacked', {'path': EXT_DIR})['id']
+        ext_id = load_extension(b, EXT_DIR, ['http://127.0.0.1/*'])
         run_format(b, base, ext_id, 'webm', late=True)
         run_format(b, base, ext_id, 'mp4', late=False)
         run_format(b, base, ext_id, 'file', late=True)

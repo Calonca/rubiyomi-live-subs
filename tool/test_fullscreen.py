@@ -28,7 +28,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from headless import HeadlessChrome  # noqa: E402
+from headless import HeadlessChrome, load_extension  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix='rubiyomi-fullscreen-shots-')
@@ -96,7 +96,7 @@ class Bench:
         self.base = base
         self.headless = isinstance(chrome, HeadlessChrome)
         self.b = b = chrome.browser_cdp()
-        self.id = b.call('Extensions.loadUnpacked', {'path': ext_dir})['id']
+        self.id = load_extension(b, ext_dir, ['http://127.0.0.1/*'])
         self.sw = self.attach(lambda t: t['type'] == 'service_worker' and self.id in t['url'])
         wait(lambda: b.call('Runtime.evaluate', {'expression': "typeof chrome !== 'undefined' && !!chrome.storage", 'returnByValue': True}, session_id=self.sw)['result'].get('value'), 'the extension worker')
         self.ext("chrome.storage.local.set({ asrConfig: { lang: 'ja' } }).then(() => 1)")

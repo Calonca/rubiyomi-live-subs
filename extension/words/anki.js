@@ -2,9 +2,9 @@
 // by the word in their word field; their states; grading, adding and suspending. Rubiyomi's
 // grade/anki, with the network calls in JavaScript.
 
+import { ANKI_URL, ankiOrigin, unreachable } from './access.js';
 import { words as core } from './core.js';
 
-export const DEFAULT_URL = 'http://127.0.0.1:8765';
 const SAVED = 'ankiCards'; // { search, wordField, index: { word: noteId }, states: { noteId: state } }
 
 export const GRADES = [
@@ -27,11 +27,12 @@ const STATE_SEARCHES = [
 export async function ankiCall(url, key, action, params = {}) {
   const body = { action, version: 6, params };
   if (key) body.key = key;
+  const origin = ankiOrigin(url);
   let res;
   try {
-    res = await fetch(url || DEFAULT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    res = await fetch(url || ANKI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   } catch {
-    throw new Error("Anki isn't running, or AnkiConnect isn't installed");
+    throw new Error(await unreachable('Anki', origin, "Anki isn't running, or AnkiConnect isn't installed"));
   }
   if (res.status !== 200) throw new Error(`AnkiConnect answered ${res.status}`);
   let json;

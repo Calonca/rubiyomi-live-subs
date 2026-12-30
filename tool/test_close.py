@@ -15,7 +15,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from headless import HeadlessChrome  # noqa: E402
+from headless import HeadlessChrome, load_extension  # noqa: E402
 from test_menu import EXT_DIR, wait  # noqa: E402
 
 SLOW_S = 80  # how long the model's server keeps the download waiting
@@ -41,7 +41,7 @@ def main():
     chrome = HeadlessChrome(extra_args=['--enable-unsafe-extension-debugging'])
     try:
         b = chrome.browser_cdp()
-        ext = b.call('Extensions.loadUnpacked', {'path': EXT_DIR})['id']
+        ext = load_extension(b, EXT_DIR, ['http://127.0.0.1/*'])
         urls = lambda: [t['url'].split('/')[-1] for t in b.call('Target.getTargets', {'filter': [{}]})['targetInfos'] if ext in t['url']]  # noqa: E731
         is_open = lambda: 'offscreen.html' in urls()  # noqa: E731
         asleep = lambda: 'background.js' not in urls()  # noqa: E731

@@ -24,10 +24,14 @@ advertising and no server of ours. The extension listens to a tab only after you
 | jpdb.io as the flashcard app | After you agree | Your access key, to read your decks. When you grade, add or mark a word: the word and your choice. The subtitle line goes with a word you add, and with a word you mark that is in none of your decks. |
 | jiten.moe as the flashcard app | After you agree | Your access key, to read your cards. While Japanese subtitles run, except for a video with copy protection: the words in them, as numbers of dictionary entries, to give them their colours. When you grade, add or mark a word: the word and your choice, and the subtitle line if the word is not one of your cards yet. |
 | WaniKani | When you choose it and save your access key | Your access key, to read its word list and your progress. Your reviews, when you press Correct or Wrong. No subtitle lines. |
-| Anki | When you choose it | Goes to the AnkiConnect address in the popup, normally on this computer. A card you add holds the word, its reading and meanings, and the subtitle line. Anki may copy your cards to its own service, if you set that up in Anki. |
+| Anki | When you choose it and allow it in Chrome | Goes to the AnkiConnect address in the popup, normally on this computer. An address on another computer works only with an encrypted connection (https). A card you add holds the word, its reading and meanings, and the subtitle line. Anki may copy your cards to its own service, if you set that up in Anki. |
 
 For jpdb.io and jiten.moe you agree in the popup. Before that, no word of your subtitles is sent to them,
 also if you had chosen the service in an older version. When you change back, sending stops at once.
+
+Chrome also asks you before the extension may contact any of the flashcard apps the first time. If you
+allowed one in an older version, Chrome keeps that. Removing the access key, or for Anki choosing
+another flashcard app, takes the permission back.
 
 Older versions could also send whole subtitle lines to jpdb.io or jiten.moe to find the words in them.
 This version cannot, whatever was chosen there.
@@ -78,7 +82,7 @@ All of it is in your Chrome profile on this computer. It is not copied to your o
 
 Removing the extension deletes everything it stored. Access keys are stored without encryption, and
 each is sent only to its own service, over an encrypted connection. The Anki key goes to the address you
-set.
+set: on this computer, or encrypted to another one.
 
 ## Chrome Web Store
 

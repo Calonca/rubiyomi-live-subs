@@ -1,12 +1,21 @@
 // The offscreen page (sound, speech engine) is closed a minute after Stop, never while something
 // uses it, and a start at the moment it closes opens a new one (offscreen_page.js, background.js).
 //
-//     node tool/test_offscreen_page.mjs        no browser, no model
+//     node tool/test_offscreen_page.mjs        no browser, no model, no build
 //
 // The service worker is the real one, background.js. Chrome and the offscreen page are stand-ins:
 // opening and closing take 50 ms, and the page counts its minute with whenIdle, as offscreen.js does.
+// So is the word finder's WebAssembly, which only tool/build.sh makes: nothing here looks up a word.
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
+
+const NO_WORDS = 'export default async () => { throw new Error("this test has no word finder"); };';
+registerHooks({
+  resolve: (name, context, next) => (name.endsWith('/vendor/words/words_wasm.js')
+    ? { url: `data:text/javascript,${encodeURIComponent(NO_WORDS)}`, shortCircuit: true }
+    : next(name, context)),
+});
 
 mock.timers.enable({ apis: ['setTimeout'] });
 const flush = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };

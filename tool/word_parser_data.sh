@@ -5,17 +5,36 @@
 #   tool/word_parser_data.sh FOLDER tests   and the datasets it is measured on (not distributed)
 #
 # JMdict and the corpus change every day and are always the newest; the others are fixed. Files
-# already there are kept. docs/word-parser.md names the licences.
+# already there are kept. FOLDER/kept holds the last good downloads: a fixed file is taken from there,
+# and the newest JMdict or corpus only when its server does not answer. docs/word-parser.md names the licences.
 set -euo pipefail
 sudachi=20261015
-mkdir -p "$1"
+mkdir -p "$1/kept"
 cd "$1"
 
-get() { # name, address, SHA-256
+good() { # file, SHA-256; without one, the checksum inside the .gz
+    [ -f "$1" ] || return 1
+    if [ -n "${2:-}" ]; then echo "$2  $1" | sha256sum -c --status; else gzip -tq "$1"; fi
+}
+get() { # name, address, SHA-256 of a fixed file
     [ -f "$1" ] && return
-    curl -fsSL --retry 5 --retry-all-errors -C - -o "$1.part" "$2"
-    [ -z "${3:-}" ] || echo "$3  $1.part" | sha256sum -c --quiet
-    mv "$1.part" "$1"
+    if [ -n "${3:-}" ] && good "kept/$1" "$3"; then
+        cp -p "kept/$1" "$1"
+        return
+    fi
+    if curl -fsSL --connect-timeout 30 --speed-limit 1000 --speed-time 30 --retry 5 --retry-all-errors -C - -o "$1.part" "$2" && good "$1.part" "${3:-}"; then
+        mv "$1.part" "$1"
+        cp -p "$1" "kept/$1"
+        return
+    fi
+    rm -f "$1.part"
+    if [ -z "${3:-}" ] && good "kept/$1"; then
+        echo "$1: no good download from $2, so the last one is used, of $(date -r "kept/$1" +%F)" >&2
+        cp -p "kept/$1" "$1"
+        return
+    fi
+    echo "$1: no good download from $2" >&2
+    return 1
 }
 repo() { # folder, repository, commit
     [ -d "$1" ] && return
@@ -29,7 +48,9 @@ get small_lex.zip $s3/sudachidict-raw/$sudachi/small_lex.zip e14eb78decd7b059218
 get sudachi-small.zip $s3/sudachidict/sudachi-dictionary-$sudachi-small.zip 3206f779eb18f36907211dd106db931a91f23b65d73310360b5de5cbf051c3c5 &
 get JMdict_e.gz https://www.edrdg.org/pub/Nihongo/JMdict_e.gz &
 get examples.utf.gz https://www.edrdg.org/pub/Nihongo/examples.utf.gz &
-for _ in 1 2 3 4; do wait -n; done
+failed=
+for _ in 1 2 3 4; do wait -n || failed=1; done
+[ -z "$failed" ]
 [ -f JMdict_e ] || gunzip -k JMdict_e.gz
 [ -f examples.utf ] || gunzip -k examples.utf.gz
 python3 - <<'PY'

@@ -149,7 +149,7 @@ async function injectOverlayIntoTab(tabId) {
       files: ['overlay.css'],
     });
   } catch {
-    // overlay.css is also loaded inside Shadow DOM by content.js
+    // content.js has a weaker copy of this rule
   }
   await chrome.scripting.executeScript({
     target: { tabId },

@@ -56,9 +56,8 @@ choose them. Nothing is collected by us.
 | `offscreen` | A hidden page of the extension holds the sound and the speech engine. It is closed a minute after Stop. |
 | `storage` | Your settings, and the words of your cards for their colours. |
 | `*.youtube.com` | YouTube loads sound early. A small script has to be there before the player, so look-ahead can start at once. Until you press Start it only keeps the last few MB of loaded sound in that page's memory, and sends nothing anywhere. |
-| `jpdb.io` | Your cards, only with your access key and after you agree. |
-| `api.jiten.moe`, `api.wanikani.com` | Optional: Chrome asks you when you save the key of one of them. Removing the key takes the permission back. |
-| `127.0.0.1`, `localhost` | AnkiConnect, and a speech model served on your own computer. |
+| `jpdb.io`, `api.jiten.moe`, `api.wanikani.com` | Optional: Chrome asks you when you save the key of one of them. Removing the key takes the permission back. |
+| `127.0.0.1`, `localhost` | Optional: for AnkiConnect on your own computer. Chrome asks you when you first use Anki. Choosing another flashcard app takes the permission back. |
 
 ## How many mistakes
 
@@ -135,6 +134,7 @@ python3 tool/make_site.py --serve # builds dist/site and serves it at http://loc
 cargo test                                    # word finder
 python3 tool/test_menu.py                     # word card, Anki, popup
 python3 tool/test_services.py                 # jpdb.io, jiten.moe, WaniKani, the agreement and copy protection, with stand-ins
+python3 tool/test_access.py                   # what Chrome is asked to allow, and the messages without it
 python3 tool/test_finder.py                   # word finder: words, cards, old dictionaries deleted, load time and memory
 python3 tool/test_cache.py                    # subtitles when seeking
 python3 tool/test_ahead.py                    # look-ahead timing
@@ -163,7 +163,8 @@ listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt):
 - Speech model: [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), Apache 2.0, made smaller for the browser.
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project), the property of the
   [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance
-  with the Group's [licence](https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0. Every build takes its newest version.
+  with the Group's [licence](https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0. Every build takes its newest version,
+  or the last one downloaded if its server does not answer.
 - The word card and flashcard services come from [Rubiyomi](https://github.com/Calonca/rubiyomi) (MIT).
   Kevin Hermann contributed its jiten.moe support.
 - [SudachiDict](https://github.com/WorksApplications/SudachiDict) (Works Applications), the rules of

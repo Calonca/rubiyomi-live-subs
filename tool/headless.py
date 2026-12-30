@@ -315,3 +315,18 @@ class HeadlessChrome:
             pass
         shutil.rmtree(self.udir, ignore_errors=True)
 
+
+def load_extension(browser, path, allow=()):
+    """Loads the unpacked extension and returns its ID. `allow`: optional hosts that the user has
+    allowed. A test cannot answer Chrome's question, so a version that required these hosts is
+    installed first: an update keeps the access."""
+    if allow:
+        with open(os.path.join(path, 'manifest.json'), encoding='utf-8') as f:
+            manifest = json.load(f)
+        os.makedirs(os.path.join(ROOT, 'target'), exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, 'target')) as before:
+            with open(os.path.join(before, 'manifest.json'), 'w', encoding='utf-8') as f:
+                json.dump({'manifest_version': 3, 'name': 'before', 'version': '0.0.1', 'key': manifest['key'], 'host_permissions': list(allow)}, f)
+            browser.call('Extensions.loadUnpacked', {'path': before})
+            return browser.call('Extensions.loadUnpacked', {'path': path})['id']
+    return browser.call('Extensions.loadUnpacked', {'path': path})['id']

@@ -2,8 +2,9 @@
 // word that is due can be reviewed from its card. Rubiyomi's wanikani.rs and grade/wanikani.rs,
 // with the network calls in JavaScript.
 
+import { ORIGINS, unreachable } from './access.js';
+
 const BASE = 'https://api.wanikani.com/v2/';
-export const ORIGIN = 'https://api.wanikani.com/*';
 const TYPES = 'vocabulary,kana_vocabulary';
 const ASK_AGAIN = 5 * 60 * 1000; // what changed is asked for once in this time
 
@@ -67,8 +68,8 @@ function inTime(ms) {
   return `in ${Math.floor((minutes + 720) / 1440)} days`;
 }
 
-/** settings(): { token }. unreachable(name, origin): what to say when a call fails. */
-export function createWaniKani({ settings, unreachable, storage = chrome.storage.local }) {
+/** settings(): { token }. */
+export function createWaniKani({ settings, storage = chrome.storage.local }) {
   let store = null;
   let index = null; // "spelling|reading" -> subject ids; kana vocabulary as "spelling|*"
   let syncing = null;
@@ -89,7 +90,7 @@ export function createWaniKani({ settings, unreachable, storage = chrome.storage
         });
         answer = await res.text();
       } catch {
-        throw new Error(await unreachable('WaniKani', ORIGIN));
+        throw new Error(await unreachable('WaniKani', ORIGINS.wanikani));
       }
       let json = null;
       try {

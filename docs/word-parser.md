@@ -50,15 +50,16 @@ One core of an 8-core desktop, 20,000 sentences of the Tanaka corpus, one call p
 
 | | Now | Earlier |
 |---|---|---|
-| Native, lines per second | 1,900 to 2,400 | 6,700 |
-| WebAssembly in Node, lines per second | 4,900 | 5,000 |
+| Native, lines per second | 5,000 to 6,800 | 6,700 |
+| WebAssembly in Node, lines per second | 3,800 to 5,000 | 5,000 |
 | Native, load / memory | 20 ms / 39 MB | 44 ms / 50 MB |
 | Chrome, first load with unpacking | 1.2 s | 2.0 s |
 | Chrome, later loads | 0.04 s | 0.09 s |
 | Chrome, WebAssembly memory | 42 MB | 141 MB |
 
-This finder is slower natively than as WebAssembly. The reason is not known; memory allocation was
-checked and is not it. The earlier finder's native memory leaves out what SQLite reads from the file as needed.
+The rules for inflected forms are looked up by the last letter of their ending, as nearly all of them fail
+at that letter. Trying every rule gives the same words at a third of the speed natively, and about 15 % slower
+as WebAssembly. The earlier finder's native memory leaves out what SQLite reads from the file as needed.
 
 ## Accuracy
 

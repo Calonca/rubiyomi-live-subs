@@ -2,13 +2,14 @@
 # Puts together the extension: compiles what is compiled and copies the rest into extension/.
 #
 #   tool/build.sh            everything, then dist/rubiyomi-live-subs-VERSION.zip
-#   tool/build.sh STEP ...   only these steps: engine words dict files zip
+#   tool/build.sh STEP ...   only these steps: engine words dict files zip store
 #
 # engine  the speech engine's WebAssembly (podman, Emscripten)
 # words   the word finder's WebAssembly (podman, Rust)
 # dict    the newest JMdict, and SudachiDict, as the word finder reads them (podman, Rust)
 # files   shaders, small models, notices
-# zip     the package to load or upload
+# zip     the package to load, for a release
+# store   the same package for the Chrome Web Store, made from the zip in dist/ (not part of "everything")
 #
 # Nothing is installed on this computer. The Rust steps keep a container named live-subs-build
 # (remove it with: podman rm -f live-subs-build). It belongs to the folder it was made in: for
@@ -43,7 +44,8 @@ words() {
             done >extension/LICENCES-RUST.txt'
 }
 
-# JMdict's licence asks for regular updates: a build takes the newest one, at most a day old.
+# JMdict's licence asks for regular updates: a build takes the newest one, at most a day old, or the last
+# one downloaded when its server does not answer.
 dict() {
     local data=target/dict/data
     mkdir -p "$data" extension/dict
@@ -87,10 +89,31 @@ print(out, f'{os.path.getsize(out) / 1e6:.1f} MB')
 PY
 }
 
+# The store wants the manifest at the top of the zip, and refuses the "key" that gives the unpacked
+# extension its fixed ID.
+store() {
+    python3 - <<'PY'
+import json, zipfile
+v = json.load(open('extension/manifest.json'))['version']
+name = f'dist/rubiyomi-live-subs-{v}'
+with zipfile.ZipFile(name + '.zip') as a, zipfile.ZipFile(name + '-store.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+    for n in a.namelist():
+        data = a.read(n)
+        n = n.removeprefix('rubiyomi-live-subs/')
+        if n == 'manifest.json':
+            manifest = json.loads(data)
+            assert manifest['version'] == v
+            del manifest['key']
+            data = json.dumps(manifest, indent=2, ensure_ascii=False)
+        z.writestr(n, data)
+print(name + '-store.zip')
+PY
+}
+
 [ $# -gt 0 ] || set -- engine words dict files zip
 for step in "$@"; do
     case $step in
-        engine | words | dict | files | zip) echo "== $step"; "$step" ;;
+        engine | words | dict | files | zip | store) echo "== $step"; "$step" ;;
         *) echo "no such step: $step" >&2; exit 1 ;;
     esac
 done
