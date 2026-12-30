@@ -193,7 +193,8 @@ Apache License, Version 2.0
 Changes: extension/dict/words.pack.xz holds its small lexicon and connection costs in a
 form of our own. Classical inflections were left out, near-equal rows and columns of the
 costs were merged and the costs rounded. The rules for unknown words in
-crates/word-parser/src/morph.rs use ids and costs of unk.def of sudachi.rs
+crates/word-parser/src/morph.rs of https://github.com/Calonca/rubiyomi-core
+use ids and costs of unk.def of sudachi.rs
 (https://github.com/WorksApplications/sudachi.rs, Apache License, Version 2.0).
 
 Its own notice:
