@@ -99,7 +99,7 @@ def main():
         b.call('Page.enable', session_id=page)
         b.call('Emulation.setDeviceMetricsOverride', {'width': 1280, 'height': 720, 'deviceScaleFactor': 1, 'mobile': False}, session_id=page)
         pev = lambda expr: b.evaluate(expr, session_id=page)  # noqa: E731
-        wait(lambda: pev("document.getElementById('v').currentTime > 0.2"), 'the video to play')
+        wait(lambda: pev("document.getElementById('v')?.currentTime > 0.2"), 'the video to play')
         tab = ev(f"chrome.tabs.query({{}}).then(ts => ts.find(t => (t.url || t.pendingUrl || '').startsWith('{base}') || t.title === 'Captions test').id)")
         ev(f"chrome.scripting.executeScript({{ target: {{ tabId: {tab} }}, files: ['japanese.js', 'words_ui.js', 'subs_cache.js', 'content.js'] }}).then(() => true)")
 
