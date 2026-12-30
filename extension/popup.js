@@ -10,7 +10,7 @@ import './japanese.js';
 const $ = (id) => document.getElementById(id);
 const { sure: isJapanese } = globalThis.__rubiyomiJapanese;
 const IMPORTING = new URLSearchParams(location.search).get('action') === 'import';
-const SWITCHES = ['spkChange', 'musicFilter', 'cleanMode', 'liveCaption'];
+const SWITCHES = ['spkChange', 'musicFilter', 'cleanMode', 'liveCaption', 'pauseOnWord'];
 const STARTED_KEY = 'startedOnce'; // what happens with the sound is said before the first Start
 const cache = new ModelCache();
 

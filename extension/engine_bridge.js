@@ -34,6 +34,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   punctSplit: true, // short lines on fast dialogue, and faster (one line per sentence)
   cleanMode: false,
   liveCaption: false, // plays the sound so that Chrome's Live Caption hears it once (offscreen.js)
+  pauseOnWord: true, // the video stands still while a word card is open (content.js)
   chunkMs: 100,
   vadThresh: 0.35,
   vadSilenceMs: 650,
@@ -98,6 +99,7 @@ export function normalizeConfig(partial = {}) {
     punctSplit: true, // always on: one line per sentence (no longer a setting)
     cleanMode: partial.cleanMode !== undefined ? Boolean(partial.cleanMode) : DEFAULT_CONFIG.cleanMode,
     liveCaption: Boolean(partial.liveCaption),
+    pauseOnWord: partial.pauseOnWord !== undefined ? Boolean(partial.pauseOnWord) : DEFAULT_CONFIG.pauseOnWord,
     chunkMs: Number.isFinite(chunkMs) ? Math.min(250, Math.max(80, Math.round(chunkMs))) : DEFAULT_CONFIG.chunkMs,
     vadThresh: Number.isFinite(Number(partial.vadThresh)) ? Number(partial.vadThresh) : DEFAULT_CONFIG.vadThresh,
     vadSilenceMs: Number.isFinite(Number(partial.vadSilenceMs)) ? Number(partial.vadSilenceMs) : DEFAULT_CONFIG.vadSilenceMs,
