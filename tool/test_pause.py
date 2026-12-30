@@ -36,12 +36,14 @@ def main():
         t.ext(f'chrome.storage.local.set({{ wordsSettings: {json.dumps(settings)} }}).then(() => 1)')
         t.open()
         t.page("""(() => { const v = document.getElementById('v'), b = document.createElement('button'), toggle = () => (v.paused ? v.play() : v.pause());
-            b.id = 'play'; b.textContent = 'play'; document.body.append(b); b.onclick = v.onclick = toggle; return 1; })()""")
+            b.id = 'play'; b.textContent = 'play'; document.body.append(b); b.onclick = v.onclick = toggle;
+            v.playbackRate = 0.1; return 1; })()""")  # a slow run would reach the end of the clip: it starts again, and the lines heard before come back
         t.ext(f'chrome.scripting.executeScript({{ target: {{ tabId: {t.tab} }}, files: {json.dumps(FILES)} }}).then(() => 1)')
         send = lambda m: t.ext(f'chrome.tabs.sendMessage({t.tab}, {json.dumps(m)}).then(() => 1, () => 1)')  # noqa: E731
         say = lambda text, **more: send({'type': 'SUBTITLE_UPDATE', 'isFinal': True, 'finalized': text, **more})  # noqa: E731
         bottom = f"{SHADOW}.querySelector('.cls-slot-bottom .cls-line')"
         shown = lambda: t.page(f"{bottom}.classList.contains('cls-empty') ? '' : {bottom}.textContent")  # noqa: E731
+        has_words = lambda: t.page(f"{bottom}.textContent === '{LINE}' && {bottom}.querySelectorAll('.rw-word').length > 5")  # noqa: E731
         paused = lambda: t.page("document.getElementById('v').paused")  # noqa: E731
         is_open = lambda: t.page(f'!!{CARD}')  # noqa: E731
         word = lambda text: t.click(f"[...{bottom}.querySelectorAll('.rw-word')].find((w) => w.textContent === '{text}')")  # noqa: E731
@@ -49,9 +51,14 @@ def main():
 
         def is_so(video_paused, card_open, what):
             """So it is, and so it stays."""
-            wait(lambda: paused() is video_paused and is_open() is card_open, what, 3, 0.05)
+            now = lambda: {'paused': paused(), 'card': is_open(), 'line': shown(), 'at': t.page("document.getElementById('v').currentTime")}  # noqa: E731
+            right = lambda: (paused(), is_open()) == (video_paused, card_open)  # noqa: E731
+            deadline = time.time() + 10
+            while not right():
+                assert time.time() < deadline, (what, now())
+                time.sleep(0.05)
             time.sleep(0.4)
-            assert (paused(), is_open()) == (video_paused, card_open), (what, paused(), is_open())
+            assert right(), (what, now())
             print('ok  ', what)
 
         def fresh(play=True):
@@ -59,9 +66,14 @@ def main():
             assert not is_open()
             t.page(f"(() => {{ const v = document.getElementById('v'); return {'v.play().then(() => 1)' if play else '(v.pause(), 1)'}; }})()")
             say(LINE)
-            wait(lambda: t.page(f"{bottom}.textContent === '{LINE}' && {bottom}.querySelectorAll('.rw-word').length > 5"), 'the words')
+            wait(lambda: shown() == LINE and has_words(), 'the words')
 
         send({'type': 'OVERLAY_SHOW', 'state': 'running'})
+        # The first line waits for the dictionary, and can be gone from the screen (after 10 s) before its words come.
+        # The first sync of the cards closes an open card.
+        say(LINE)
+        wait(has_words, 'the first words')
+        wait(lambda: t.ext("chrome.storage.session.get('wordsSync').then((r) => !!r.wordsSync?.at)"), 'the cards')
 
         fresh()
         word('下人')
@@ -107,6 +119,7 @@ def main():
         word('下人')
         is_so(True, True, 'paused')
         t.press('ArrowRight')
+        wait(lambda: not t.page("document.getElementById('v').seeking"), 'the clip to move')  # Chrome tells of it a little later
         t.press('Escape')
         is_so(True, False, 'moved by the viewer: it stays paused')
 

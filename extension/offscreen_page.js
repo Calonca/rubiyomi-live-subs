@@ -24,26 +24,28 @@ export async function hasOffscreenPage() {
   return contexts.length > 0;
 }
 
-async function open() {
-  if (await hasOffscreenPage()) return;
-  if (creating) {
-    await creating;
-    return;
-  }
-  creating = chrome.offscreen.createDocument({
-    url: PATH,
-    reasons: ['USER_MEDIA', 'AUDIO_PLAYBACK'],
-    justification:
-      'Capture active tab audio for local WebGPU/WASM live speech recognition while preserving tab audio playback.',
-  });
+async function create() {
   try {
-    await creating;
+    await chrome.offscreen.createDocument({
+      url: PATH,
+      reasons: ['USER_MEDIA', 'AUDIO_PLAYBACK'],
+      justification:
+        'Capture active tab audio for local WebGPU/WASM live speech recognition while preserving tab audio playback.',
+    });
   } catch (err) {
     // Handle race if another call already created the document
     if (!(await hasOffscreenPage())) throw err;
   } finally {
     creating = null;
   }
+}
+
+// Chrome lists the page while its scripts still load, and a message sent then is lost. So `creating`
+// is what counts, before and after the look at Chrome's list.
+async function open() {
+  if (!creating && (await hasOffscreenPage()) && !creating) return;
+  creating ??= create();
+  await creating;
 }
 
 // Runs work with the page open; the page is not closed before work is done. With create = false
@@ -53,7 +55,10 @@ export async function withOffscreenPage(work, create = true) {
   try {
     await closing;
     if (create) await open();
-    else if (!(await hasOffscreenPage())) return null;
+    else {
+      await creating?.catch(() => {});
+      if (!(await hasOffscreenPage())) return null;
+    }
     return await work();
   } finally {
     users--;

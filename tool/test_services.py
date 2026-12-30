@@ -352,10 +352,11 @@ def main():
             return s
         popup = open_tab(f'chrome-extension://{ext}/popup.html', 340, 600)
         page = open_tab(page_server(), 1280, 720)
-        time.sleep(1)
         ev = lambda e: b.evaluate(e, session_id=popup)  # noqa: E731
         ev.session = popup
         pev = lambda e: b.evaluate(e, session_id=page)  # noqa: E731
+        for loaded in (ev, pev):
+            wait(lambda: loaded("document.readyState === 'complete' && location.href !== 'about:blank'"), 'the pages')
 
         # What the answers are read as.
         got = ev("""(async () => { const j = await import('./words/jiten.js'), w = await import('./words/wanikani.js');

@@ -27,6 +27,7 @@ const after = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const { closeOffscreenPage, whenIdle, withOffscreenPage } = await import('../extension/offscreen_page.js');
 
 let page = null;       // the open offscreen page
+let opening = false;
 let closing = false;
 const seen = [];       // 'open', 'close' and the messages the page got
 let startTakes = 500;  // ms until the engine runs
@@ -56,7 +57,7 @@ function newPage() {
 globalThis.chrome = {
   runtime: {
     getURL: (p) => `chrome-extension://x/${p}`,
-    getContexts: async () => (page ? [{}] : []),
+    getContexts: async () => (page || opening ? [{}] : []), // Chrome lists the page before its scripts run
     sendMessage: async (msg) => {
       if (!page) throw new Error('Receiving end does not exist');
       return page.get(msg);
@@ -67,8 +68,10 @@ globalThis.chrome = {
   },
   offscreen: {
     async createDocument() {
-      if (page) throw new Error('Only a single offscreen document may be created.');
+      if (page || opening) throw new Error('Only a single offscreen document may be created.');
+      opening = true;
       await after(50);
+      opening = false;
       assert(!page, 'two offscreen pages');
       page = newPage();
       seen.push('open');
@@ -170,6 +173,18 @@ assert.deepEqual(since(), ['PREFETCH_MODEL']);
 await pass(61_000);
 assert.deepEqual(since(), ['close']);
 console.log('ok   a download longer than a minute');
+
+// Two pieces of work at once, the second while the page opens for the first: both reach it.
+for (const ms of [10, 20, 40]) {
+  const first = done(tellWorker({ type: 'CLEAR_CACHE' }), 1000);
+  await pass(ms);
+  const second = await done(tellWorker({ type: 'CLEAR_CACHE' }), 1000);
+  assert.deepEqual([await first, second], [{ ok: true }, { ok: true }], `${ms} ms after the first`);
+  assert.deepEqual(since(), ['open', 'CLEAR_CACHE', 'CLEAR_CACHE']);
+  await pass(61_000);
+  assert.deepEqual(since(), ['close']);
+}
+console.log('ok   work while the page opens');
 
 // Without a page: Stop and settings do not open one.
 assert.equal((await done(stop(), 100)).ok, true);
