@@ -207,7 +207,9 @@
       box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.3);
       font: 14px/1.4 system-ui, "Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
       text-align: left; user-select: text;
+      color-scheme: dark; scrollbar-color: color-mix(in srgb, var(--faint) 55%, transparent) transparent;
     }
+    @media (prefers-color-scheme: light) { .card { color-scheme: light; } }
     .head { display: flex; align-items: flex-start; }
     .spelt { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; }
     .spelt.plain { display: block; }
@@ -392,6 +394,7 @@
   let card = null;
   let host = null;
   let busy = false;
+  let onCard = null; // content.js: a card opened (true) or closed (false, with the press that closed it)
 
   function open(span) {
     const { word, el: lineEl } = spans.get(span);
@@ -405,7 +408,7 @@
     const bar = lineEl.getRootNode().querySelector('.cls-pill')?.getBoundingClientRect();
     const top = bar && Math.min(w.x, sw - width - GAP) < bar.right ? Math.min(line.y, bar.top) : line.y;
     const from = (y) => ({ x: w.x, y, w: w.w, h: line.y + line.h - y });
-    close();
+    host?.remove();
     card = {
       span,
       word,
@@ -434,6 +437,7 @@
     (full && !['VIDEO', 'IFRAME'].includes(full.tagName) ? full : document.documentElement).append(host);
     void settings().then(render);
     void askCard();
+    onCard?.(true);
   }
 
   // Where the service shows the word, and whether it can be graded now, from what it holds here.
@@ -446,10 +450,12 @@
     void render();
   }
 
-  function close() {
+  function close(press = null) {
+    if (!card) return;
     host?.remove();
     host = null;
     card = null;
+    onCard?.(false, press);
   }
 
   async function render() {
@@ -599,7 +605,7 @@
       if (!host) return;
       const path = e.composedPath();
       if (path.includes(host) || path.some((n) => n instanceof Element && n.classList?.contains('rw-word'))) return;
-      close();
+      close(e);
     },
     true,
   );
@@ -623,7 +629,7 @@
     },
     true,
   );
-  document.addEventListener('fullscreenchange', close);
+  document.addEventListener('fullscreenchange', () => close());
 
   chrome.runtime.onMessage.addListener((message) => {
     if (stopped) return;
@@ -655,5 +661,10 @@
       root.addEventListener('click', onWordClick);
     },
     isOpen: () => !!card,
+    close: () => close(),
+    /** `listener(open, press)`: a card opened (also in the place of another), or was put away. */
+    watchCard(listener) {
+      onCard = listener;
+    },
   };
 })();

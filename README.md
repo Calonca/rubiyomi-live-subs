@@ -9,7 +9,8 @@ On the [website](https://calonca.github.io/rubiyomi-live-subs/), the speech reco
 
 - **Japanese subtitles are for learning.** Click a word for its reading and meanings. Words are
   coloured by your cards in Anki, jpdb.io or jiten.moe, or by their stage on WaniKani, and you can
-  grade or add cards from the video.
+  grade or add cards from the video. The video pauses while a word is open; **Pause the video while a
+  word is open** under **Words and flashcards** turns that off.
 - **Fourteen languages**, or automatic detection: Arabic, Chinese, Dutch, English, French, German,
   Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese.
 - **Look-ahead.** Where a video player has already loaded the next seconds, the extension
@@ -99,6 +100,9 @@ Expect more mistakes with music, noise, people talking at once, slang and names.
   get live subtitles, and jiten.moe is not asked for the colours of their words. This lasts until the page is loaded again. An
   embedded player from another website that may be protected is treated as protected.
   [PRIVACY.md](PRIVACY.md) names what is not noticed.
+- A live stream paused for a word plays on from there, so it is then behind the live moment. The
+  player's own button goes back to it. Calls and players inside a frame of another website are not
+  paused.
 - Live subtitles run a little behind the speech and correct themselves while a sentence is spoken.
 - Word cards, colours and the dictionary are for Japanese only, with English meanings. On
   **Automatic**, every line is judged by its own text: a line with kana is Japanese.
@@ -138,6 +142,7 @@ python3 tool/test_access.py                   # what Chrome is asked to allow, a
 python3 tool/test_finder.py                   # word finder: words, cards, old dictionaries deleted, load time and memory
 python3 tool/test_cache.py                    # subtitles when seeking
 python3 tool/test_ahead.py                    # look-ahead timing
+python3 tool/test_pause.py                    # the video stands still while a word is open
 python3 tool/test_fullscreen.py               # full screen and the player's keys with subtitles on
 python3 tool/test_gguf.py                     # download of the model (needs its GGUF)
 python3 tool/test_close.py                    # the memory is free again a minute after Stop

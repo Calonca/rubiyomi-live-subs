@@ -283,6 +283,7 @@
     .cls-stage { display: grid; }
     .cls-stage > .cls-slot { grid-area: 1 / 1; }
     .cls-stage > .cls-error-banner { grid-area: 1 / 1; z-index: 3; align-self: start; }
+    .cls-root.cls-frozen .cls-line { animation-play-state: paused; }
     .cls-line.cls-under { z-index: 1; animation: cls-under-fade 1500ms ease-in forwards; -webkit-mask-image: linear-gradient(to right, transparent 0, transparent calc(var(--cls-wipe, 0px) - 12px), rgba(0,0,0,0.1) calc(var(--cls-wipe, 0px) + 4px), #000 calc(var(--cls-wipe, 0px) + var(--cls-font-size, 22px) * 4)); mask-image: linear-gradient(to right, transparent 0, transparent calc(var(--cls-wipe, 0px) - 12px), rgba(0,0,0,0.1) calc(var(--cls-wipe, 0px) + 4px), #000 calc(var(--cls-wipe, 0px) + var(--cls-font-size, 22px) * 4)); }
     @keyframes cls-under-fade { from { opacity: 0.9; } to { opacity: 0; } }
     .cls-slot-bottom .cls-line { background: rgba(15, 13, 10, 0.95); }
@@ -314,7 +315,10 @@
       this._bottomState = 'empty'; // 'empty' | 'live' | 'done'
       this._topTimer = null;
       this._bottomTimer = null;
-      this.pointedAt = false; // the pointer is on a line or on the word card
+      this.pointedAt = false; // the pointer is on a line or on the word card, or the subtitles are frozen
+      this._over = false; // the pointer alone
+      this.frozen = false; // the video stands still for the word card (freeze)
+      this._held = []; // SUBTITLE_UPDATEs that came meanwhile
       this._waiting = new Map(); // '_topTimer' | '_bottomTimer' -> { ms, run } (_afterPointer)
       this._leaveTimer = null;
       this.fadeDelayMs = FADE_AFTER_NEW_SPEECH_MS;
@@ -455,10 +459,12 @@
           chrome.storage.onChanged.addListener((changes) => {
             if (!changes.asrConfig) return;
             this.lang = changes.asrConfig.newValue?.lang;
+            this.pauseOnWord = changes.asrConfig.newValue?.pauseOnWord;
             this.reposition();
           });
           chrome.storage.local.get([PREFS_KEY, 'asrConfig'], (data) => {
             this.lang = data?.asrConfig?.lang;
+            this.pauseOnWord = data?.asrConfig?.pauseOnWord;
             const p = data?.[PREFS_KEY] || {};
             if (Number.isFinite(p.fontSize)) {
               this.prefs.fontSize = Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, p.fontSize));
@@ -575,7 +581,7 @@
         const on = e.type !== 'pointerout' && e.pointerType !== 'touch' && (this._dragState?.moved
           || e.composedPath().some((n) => this.slotLines.includes(n) || n.classList?.contains('rubiyomi-word-card')));
         if (on) this._setPointedAt(true);
-        else if (this.pointedAt) this._leaveTimer ??= setTimeout(() => this._setPointedAt(false), POINTER_GRACE_MS);
+        else if (this._over) this._leaveTimer ??= setTimeout(() => this._setPointedAt(false), POINTER_GRACE_MS);
       };
       this._onHidden ??= () => { if (document.hidden) this._setPointedAt(false); };
       const change = watch ? 'addEventListener' : 'removeEventListener';
@@ -588,12 +594,40 @@
     _setPointedAt(on) {
       clearTimeout(this._leaveTimer);
       this._leaveTimer = null;
+      this._over = on;
+      on ||= this.frozen;
       if (on === this.pointedAt) return;
       this.pointedAt = on;
       for (const [timer, { ms, run }] of this._waiting) {
         clearTimeout(this[timer]);
         this[timer] = on ? -1 : setTimeout(run, ms);
       }
+    }
+
+    /**
+     * Keeps the subtitles as they are while the video stands still for a word: the sound before the
+     * pause is still being written, and would take the place of the line with the word. What
+     * comes meanwhile is shown after it, unless `drop`.
+     */
+    freeze(on, { drop = false } = {}) {
+      if (on === this.frozen) return;
+      this.frozen = on;
+      this.root.classList.toggle('cls-frozen', on);
+      this._setPointedAt(this._over);
+      if (this._topState === 'under') {
+        if (on) this._clearTopTimer();
+        else this._endUnderLater();
+      }
+      if (on) return;
+      const held = this._held;
+      this._held = [];
+      if (!drop && this.visible) for (const msg of held) this.updateSubtitle(msg);
+    }
+
+    _hold(msg) {
+      // Only the latest state of a sentence still being heard counts.
+      if (this._held.length && !this._held.at(-1).isFinal) this._held.pop();
+      this._held.push(msg);
     }
 
     // Runs `then` after `ms`. While the subtitles are pointed at it waits, and the time starts
@@ -677,7 +711,7 @@
         if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
           continue;
         }
-        const playingBoost = !v.paused && !v.ended ? 1.5 : 1.0;
+        const playingBoost = (!v.paused && !v.ended) || v === standing ? 1.5 : 1.0;
         const score = area * playingBoost;
         if (score > bestScore) {
           bestScore = score;
@@ -784,11 +818,15 @@
       el.style.setProperty('--cls-wipe', '0px');
       el.classList.add('cls-under');
       this._topState = 'under';
+      this._endUnderLater();
+    }
+
+    _endUnderLater() {
       this._topTimer = setTimeout(() => {
         this._topTimer = null;
         if (this._topState !== 'under') return;
-        el.classList.remove('cls-under');
-        el.classList.add('cls-empty');
+        this.topLine.classList.remove('cls-under');
+        this.topLine.classList.add('cls-empty');
         this._topState = 'empty';
       }, 1550);
     }
@@ -870,6 +908,7 @@
     }
 
     hide() {
+      window.__rubiyomiWords?.close();
       this.visible = false;
       this.root.classList.add('cls-hidden');
       this._watchPointer(false);
@@ -929,6 +968,7 @@
     }
 
     updateSubtitle(msg = {}) {
+      if (this.frozen) return this._hold(msg);
       if (!this.visible) this.show({ state: 'running' });
 
       const committed = String(msg.committed || '');
@@ -982,8 +1022,85 @@
     }
   }
 
+  // ---- the video stands still while a word is read ---------------------------------------------
+
+  let standing = null; // the video paused here, until its card is closed or the viewer takes over
+  let resuming = null;
+  let swallow = false; // the press that closed the card is not for the player
+
+  // The viewer, or the page, played it or went elsewhere in it: it is theirs again.
+  function takenOver(e) {
+    letGo({ drop: e.type !== 'play' });
+  }
+  const TAKEN_OVER = ['play', 'seeking', 'emptied'];
+
+  function letGo({ drop = false } = {}) {
+    clearTimeout(resuming);
+    for (const type of TAKEN_OVER) standing?.removeEventListener(type, takenOver);
+    standing = null;
+    controller.freeze(false, { drop });
+  }
+
+  function standStill() {
+    clearTimeout(resuming);
+    if (!standing) {
+      if (controller.pauseOnWord === false) return;
+      const { video } = controller._findPrimaryVideo() ?? {};
+      // A call or another direct stream would go on without its viewer: what is said would be lost.
+      if (!video || video.paused || video.ended || video.srcObject) return;
+      video.pause();
+      if (!video.paused) return;
+      standing = video;
+    }
+    for (const type of TAKEN_OVER) standing.addEventListener(type, takenOver);
+    controller.freeze(true);
+  }
+
+  function playOn() {
+    const video = standing;
+    letGo();
+    if (video?.isConnected && video.paused) video.play().catch(() => {});
+  }
+
+  // Players play and pause on a click on the picture: that click only closes the card. On anything
+  // else, such as the play button, it does its work first.
+  function onPicture({ clientX: x, clientY: y }, pressed) {
+    const v = standing.getBoundingClientRect();
+    if (x < v.left || x > v.right || y < v.top || y > v.bottom) return false;
+    const r = pressed.getBoundingClientRect();
+    const width = Math.min(r.right, v.right) - Math.max(r.left, v.left);
+    const height = Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top);
+    return width * height > 0.5 * v.width * v.height;
+  }
+
+  function cardChanged(open, press) {
+    if (open) return standStill();
+    if (!standing) return;
+    const pressed = press?.composedPath()[0];
+    if (press?.button !== 0 || !(pressed instanceof Element)) return playOn();
+    if (onPicture(press, pressed)) {
+      swallow = true;
+      press.stopImmediatePropagation();
+      return playOn();
+    }
+    // It may move the video on its way; that is no reason to leave it paused.
+    standing.removeEventListener('seeking', takenOver);
+    const after = (e) => {
+      if (e.pointerId !== press.pointerId) return;
+      for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, after, true);
+      if (standing) resuming = setTimeout(playOn, 100); // its click has been handled by then
+    };
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, after, true);
+  }
+
+  window.addEventListener('pointerdown', () => { swallow = false; }, true);
+  for (const type of ['mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click', 'dblclick']) {
+    window.addEventListener(type, (e) => { if (swallow) e.stopImmediatePropagation(); }, true);
+  }
+
   const controller = new LiveSubtitleOverlay();
   window.__rubiyomiCaptions = controller;
+  window.__rubiyomiWords?.watchCard(cardChanged);
 
   // The window follows the page into full screen and back (fullscreen.js). Also after the captions
   // were stopped in full screen, so it is not tied to the overlay.

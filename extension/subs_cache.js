@@ -465,6 +465,7 @@
     const before = samples[samples.length - 1];
     sample();
     if (ahead && before && !video.paused) ahead.idle += Date.now() - before.w;
+    if (c.frozen) return; // the line on screen stays (content.js)
     const k = videoKey(video);
     if (k !== key) {
       if (onlyLengthChanged()) renameKey(k);
